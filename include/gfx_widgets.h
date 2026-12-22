@@ -1,0 +1,71 @@
+#pragma once
+
+#include <Arduino.h>
+#include <M5Unified.h>
+#include <time.h>
+#include "app_types.h"
+
+/**
+ * Intuitive Spectra 6 vector graphics widgets designed to minimize text
+ * and maximize glanceability on a 600x400 6-color reflective e-ink panel.
+ */
+namespace GfxWidgets {
+
+// Crisp thick circular arc (startDeg = -90 is 12 o'clock, clockwise)
+void drawThickArc(M5Canvas& cv, int cx, int cy, int rOuter, int rInner,
+                  float startDeg, float sweepDeg, uint16_t color);
+
+// Concentric 3-ring progress dial:
+//   Outer (Blue)  = % of year completed
+//   Middle (Green) = % of months elapsed in year
+//   Inner (Red)   = % of days completed in current month
+void drawConcentricYearRings(M5Canvas& cv, int cx, int cy, int outerR,
+                             float yearPct, float monthPct, float dayPct,
+                             int dayOfYear, int daysInYear);
+
+// Bauhaus minimalist analog clock (ideal for hourly updates)
+void drawAnalogClock(M5Canvas& cv, int cx, int cy, int radius, int hour, int minute);
+
+// High-contrast weather icons from Open-Meteo WMO code (0..99)
+void drawWeatherIcon(M5Canvas& cv, int cx, int cy, int size, uint8_t wmoCode);
+
+// Status bar icons (minimal text, intuitive symbols)
+void drawBatteryIcon(M5Canvas& cv, int x, int y, int pct, bool usbCharging);
+void drawWifiIcon(M5Canvas& cv, int x, int y, bool connected, bool configured);
+void drawThermometerIcon(M5Canvas& cv, int x, int y, uint16_t color);
+void drawDropletIcon(M5Canvas& cv, int x, int y, uint16_t color);
+void drawHomeIcon(M5Canvas& cv, int x, int y, uint16_t color);
+void drawWindIcon(M5Canvas& cv, int x, int y, uint16_t color);
+void drawMoonPhase(M5Canvas& cv, int cx, int cy, int radius, float phase0to1, bool darkBg = false);
+void drawSoundWaveIcon(M5Canvas& cv, int cx, int cy, int radius, bool active);
+void drawLotusDivider(M5Canvas& cv, int cx, int y, int width);
+
+// Crisp numeric temperature with geometric degree ring (avoids missing 0xB0 glyph in 7-bit fonts)
+void drawTempString(M5Canvas& cv, int x, int y, float tempC, bool showDecimal,
+                    bool showUnitC, const lgfx::IFont* font, uint16_t color,
+                    textdatum_t datum = middle_left);
+
+// Color-coded German article/POS pill badge (Blue=der, Red=die, Green=das, Yellow+Black=other)
+void drawArticleBadge(M5Canvas& cv, int x, int y, const char* article);
+
+// Bottom navigation dock with crisp miniature vector icons for all 8 apps
+void drawAppDock(M5Canvas& cv, AppView active, const char* centerIconHint);
+
+// Render 1-bit MSB-first monochrome bitmap (used for HarfBuzz-shaped Devanagari Gita verses)
+void drawMonoBitmap(M5Canvas& cv, int x, int y, uint16_t w, uint16_t h,
+                    const uint8_t* bitmap, uint16_t fgColor);
+
+// Render crisp QR code (using ricmoo/QRCode)
+void drawQrCode(M5Canvas& cv, int x, int y, int boxSize, const char* payload);
+
+// Word-wrapped text helper returning final Y
+int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
+                    int lineHeight, const String& text, uint16_t color);
+
+// Helper: leap year & calendar math
+bool isLeapYear(int year);
+int daysInMonth(int year, int month1to12);
+int daysInYear(int year);
+int dayOfYear(int year, int month1to12, int day1to31);
+
+} // namespace GfxWidgets

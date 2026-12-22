@@ -1,0 +1,596 @@
+#include "gfx_widgets.h"
+
+#include <math.h>
+#include <qrcode.h>
+
+namespace GfxWidgets {
+
+bool isLeapYear(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
+int daysInMonth(int year, int month1to12) {
+    static const int d[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month1to12 < 1 || month1to12 > 12) return 30;
+    if (month1to12 == 2 && isLeapYear(year)) return 29;
+    return d[month1to12 - 1];
+}
+
+int daysInYear(int year) {
+    return isLeapYear(year) ? 366 : 365;
+}
+
+int dayOfYear(int year, int month1to12, int day1to31) {
+    int total = 0;
+    for (int m = 1; m < month1to12; ++m) total += daysInMonth(year, m);
+    return total + day1to31;
+}
+
+// ============================================================================
+// Crisp Flat Spectra 6 Thick Arc (No anti-aliasing blur — razor sharp pigments)
+// ============================================================================
+void drawThickArc(M5Canvas& cv, int cx, int cy, int rOuter, int rInner,
+                  float startDeg, float sweepDeg, uint16_t color) {
+    if (sweepDeg <= 0.1f) return;
+    if (sweepDeg >= 360.0f) sweepDeg = 360.0f;
+
+    // M5GFX fillArc uses degrees where 0 = 3 o'clock, clockwise
+    // Wait: M5GFX fillArc handles crisp solid arcs natively!
+    float a0 = startDeg;
+    float a1 = startDeg + sweepDeg;
+    if (a0 < 0) { a0 += 360.0f; a1 += 360.0f; }
+    cv.fillArc(cx, cy, rOuter, rInner, a0, a1, color);
+}
+
+// ============================================================================
+// Concentric Year / Month / Day Progress Rings
+//   Outer  (BLUE)  : % Year completed
+//   Middle (GREEN) : % Months elapsed in year
+//   Inner  (RED)   : % Days completed in current month
+// ============================================================================
+void drawConcentricYearRings(M5Canvas& cv, int cx, int cy, int outerR,
+                             float yearPct, float monthPct, float dayPct,
+                             int doy, int diy) {
+    const int ringW = max(10, outerR / 7);
+    const int gap   = max(5, outerR / 18);
+
+    const int r1Out = outerR;
+    const int r1In  = r1Out - ringW;
+
+    const int r2Out = r1In - gap;
+    const int r2In  = r2Out - ringW;
+
+    const int r3Out = r2In - gap;
+    const int r3In  = r3Out - ringW;
+
+    // Crisp dotted/outlined empty tracks in pure Black on White (no gray on Spectra 6)
+    cv.drawCircle(cx, cy, r1Out, S6_BLACK);
+    cv.drawCircle(cx, cy, r1In,  S6_BLACK);
+    cv.drawCircle(cx, cy, r2Out, S6_BLACK);
+    cv.drawCircle(cx, cy, r2In,  S6_BLACK);
+    cv.drawCircle(cx, cy, r3Out, S6_BLACK);
+    cv.drawCircle(cx, cy, r3In,  S6_BLACK);
+
+    // Subtle track hatch ticks at 12, 3, 6, 9 o'clock
+    for (int k = 0; k < 4; ++k) {
+        float rad = k * (float)M_PI / 2.0f;
+        int x0 = cx + (int)(cosf(rad) * (r1Out + 2));
+        int y0 = cy + (int)(sinf(rad) * (r1Out + 2));
+        int x1 = cx + (int)(cosf(rad) * (r1Out + 6));
+        int y1 = cy + (int)(sinf(rad) * (r1Out + 6));
+        cv.drawLine(x0, y0, x1, y1, S6_BLACK);
+    }
+
+    // Active pigment sweeps starting from 12 o'clock (-90 deg)
+    drawThickArc(cv, cx, cy, r1Out - 1, r1In + 1, -90.0f, constrain(yearPct, 0.0f, 100.0f) * 3.6f, S6_BLUE);
+    drawThickArc(cv, cx, cy, r2Out - 1, r2In + 1, -90.0f, constrain(monthPct, 0.0f, 100.0f) * 3.6f, S6_GREEN);
+    drawThickArc(cv, cx, cy, r3Out - 1, r3In + 1, -90.0f, constrain(dayPct, 0.0f, 100.0f) * 3.6f, S6_RED);
+
+    // Re-stroke clean crisp ring borders over filled arcs
+    cv.drawCircle(cx, cy, r1Out, S6_BLACK);
+    cv.drawCircle(cx, cy, r1In,  S6_BLACK);
+    cv.drawCircle(cx, cy, r2Out, S6_BLACK);
+    cv.drawCircle(cx, cy, r2In,  S6_BLACK);
+    cv.drawCircle(cx, cy, r3Out, S6_BLACK);
+    cv.drawCircle(cx, cy, r3In,  S6_BLACK);
+
+    // Center badge: big year percentage + day count
+    char pctBuf[12];
+    snprintf(pctBuf, sizeof(pctBuf), "%d%%", (int)roundf(yearPct));
+    cv.setTextDatum(middle_center);
+    cv.setFont(&fonts::FreeSansBold12pt7b);
+    cv.setTextColor(S6_BLACK);
+    cv.drawString(pctBuf, cx, cy - 8);
+
+    char dayBuf[16];
+    snprintf(dayBuf, sizeof(dayBuf), "%d/%d", doy, diy);
+    cv.setFont(&fonts::DejaVu12);
+    cv.setTextColor(S6_BLUE);
+    cv.drawString(dayBuf, cx, cy + 13);
+}
+
+// ============================================================================
+// Bauhaus Analog Clock (Bold Spectra 6 colors, ultra-legible at a glance)
+// ============================================================================
+void drawAnalogClock(M5Canvas& cv, int cx, int cy, int radius, int hour, int minute) {
+    cv.fillCircle(cx, cy, radius, S6_WHITE);
+    cv.drawCircle(cx, cy, radius, S6_BLACK);
+    cv.drawCircle(cx, cy, radius - 1, S6_BLACK);
+
+    // 12 hour markers (cardinal 12/3/6/9 in Red/Blue bold ticks)
+    for (int i = 0; i < 12; ++i) {
+        float ang = (i * 30.0f - 90.0f) * (float)M_PI / 180.0f;
+        int len = (i % 3 == 0) ? 10 : 5;
+        int x0 = cx + (int)(cosf(ang) * (radius - 3));
+        int y0 = cy + (int)(sinf(ang) * (radius - 3));
+        int x1 = cx + (int)(cosf(ang) * (radius - 3 - len));
+        int y1 = cy + (int)(sinf(ang) * (radius - 3 - len));
+        uint16_t col = (i == 0) ? S6_RED : S6_BLACK;
+        cv.drawLine(x0, y0, x1, y1, col);
+        if (i % 3 == 0) {
+            cv.drawLine(x0 + 1, y0, x1 + 1, y1, col);
+            cv.drawLine(x0, y0 + 1, x1, y1 + 1, col);
+        }
+    }
+
+    // Hour hand (thick Blue)
+    float hrAng = (((hour % 12) + minute / 60.0f) * 30.0f - 90.0f) * (float)M_PI / 180.0f;
+    int hx = cx + (int)(cosf(hrAng) * (radius * 0.54f));
+    int hy = cy + (int)(sinf(hrAng) * (radius * 0.54f));
+    cv.drawWideLine(cx, cy, hx, hy, 4.0f, S6_BLUE);
+
+    // Minute hand (medium Black)
+    float minAng = (minute * 6.0f - 90.0f) * (float)M_PI / 180.0f;
+    int mx = cx + (int)(cosf(minAng) * (radius * 0.76f));
+    int my = cy + (int)(sinf(minAng) * (radius * 0.76f));
+    cv.drawWideLine(cx, cy, mx, my, 2.5f, S6_BLACK);
+
+    // Center red dot
+    cv.fillCircle(cx, cy, 4, S6_RED);
+    cv.drawCircle(cx, cy, 4, S6_BLACK);
+}
+
+// ============================================================================
+// Intuitive Vector Weather Icons (Open-Meteo WMO codes -> bold 6-color art)
+// ============================================================================
+static void drawCloudShape(M5Canvas& cv, int cx, int cy, int s, uint16_t fillCol) {
+    int r1 = s / 3;
+    int r2 = s / 4;
+    cv.fillCircle(cx - r2, cy + 2, r2, fillCol);
+    cv.fillCircle(cx, cy - r2 / 2, r1, fillCol);
+    cv.fillCircle(cx + r1, cy + 2, r2, fillCol);
+    cv.fillRect(cx - r2, cy + 2, r1 + r2, r2 + 1, fillCol);
+
+    // Crisp black outline for e-ink clarity
+    cv.drawCircle(cx - r2, cy + 2, r2, S6_BLACK);
+    cv.drawCircle(cx, cy - r2 / 2, r1, S6_BLACK);
+    cv.drawCircle(cx + r1, cy + 2, r2, S6_BLACK);
+    cv.fillCircle(cx - r2, cy + 2, r2 - 2, fillCol);
+    cv.fillCircle(cx, cy - r2 / 2, r1 - 2, fillCol);
+    cv.fillCircle(cx + r1, cy + 2, r2 - 2, fillCol);
+    cv.fillRect(cx - r2, cy + 1, r1 + r2, r2 - 1, fillCol);
+    cv.drawFastHLine(cx - r2, cy + r2 + 2, r1 + r2, S6_BLACK);
+}
+
+static void drawSunShape(M5Canvas& cv, int cx, int cy, int r) {
+    for (int i = 0; i < 8; ++i) {
+        float ang = i * 45.0f * (float)M_PI / 180.0f;
+        int x0 = cx + (int)(cosf(ang) * (r + 3));
+        int y0 = cy + (int)(sinf(ang) * (r + 3));
+        int x1 = cx + (int)(cosf(ang) * (r + 8));
+        int y1 = cy + (int)(sinf(ang) * (r + 8));
+        cv.drawWideLine(x0, y0, x1, y1, 2.0f, S6_RED);
+    }
+    cv.fillCircle(cx, cy, r, S6_YELLOW);
+    cv.drawCircle(cx, cy, r, S6_BLACK);
+}
+
+void drawWeatherIcon(M5Canvas& cv, int cx, int cy, int size, uint8_t wmoCode) {
+    int r = size / 3;
+    if (wmoCode == 0) {
+        drawSunShape(cv, cx, cy, r);
+    } else if (wmoCode <= 2) {
+        drawSunShape(cv, cx - r / 2, cy - r / 2, r * 2 / 3);
+        drawCloudShape(cv, cx + 3, cy + 5, size * 3 / 4, S6_WHITE);
+    } else if (wmoCode == 3) {
+        drawCloudShape(cv, cx - 2, cy, size * 4 / 5, S6_WHITE);
+    } else if (wmoCode == 45 || wmoCode == 48) {
+        drawCloudShape(cv, cx, cy - 6, size * 2 / 3, S6_WHITE);
+        for (int i = 0; i < 3; ++i) {
+            int y = cy + 9 + i * 5;
+            cv.drawFastHLine(cx - r, y, r * 2, S6_BLUE);
+            cv.drawFastHLine(cx - r, y + 1, r * 2, S6_BLUE);
+        }
+    } else if ((wmoCode >= 51 && wmoCode <= 67) || (wmoCode >= 80 && wmoCode <= 82)) {
+        drawCloudShape(cv, cx, cy - 6, size * 3 / 4, S6_WHITE);
+        for (int i = -1; i <= 1; ++i) {
+            int rx = cx + i * (r / 2 + 2);
+            cv.drawWideLine(rx, cy + 9, rx - 3, cy + 18, 2.0f, S6_BLUE);
+        }
+    } else if ((wmoCode >= 71 && wmoCode <= 77) || wmoCode == 85 || wmoCode == 86) {
+        drawCloudShape(cv, cx, cy - 6, size * 3 / 4, S6_WHITE);
+        for (int i = -1; i <= 1; ++i) {
+            int sx = cx + i * (r / 2 + 3);
+            int sy = cy + 14;
+            cv.drawLine(sx - 3, sy, sx + 3, sy, S6_BLUE);
+            cv.drawLine(sx, sy - 3, sx, sy + 3, S6_BLUE);
+            cv.drawLine(sx - 2, sy - 2, sx + 2, sy + 2, S6_BLUE);
+            cv.drawLine(sx - 2, sy + 2, sx + 2, sy - 2, S6_BLUE);
+        }
+    } else if (wmoCode >= 95) {
+        drawCloudShape(cv, cx, cy - 7, size * 3 / 4, S6_BLUE);
+        cv.fillTriangle(cx + 2, cy + 4, cx - 6, cy + 14, cx + 1, cy + 14, S6_YELLOW);
+        cv.fillTriangle(cx, cy + 12, cx - 3, cy + 23, cx + 7, cy + 12, S6_YELLOW);
+        cv.drawLine(cx + 2, cy + 4, cx - 6, cy + 14, S6_RED);
+        cv.drawLine(cx + 7, cy + 12, cx - 3, cy + 23, S6_RED);
+    } else {
+        drawCloudShape(cv, cx, cy, size * 3 / 4, S6_WHITE);
+    }
+}
+
+// ============================================================================
+// Minimalist Status Icons & Geometric Temperature Renderer
+// ============================================================================
+void drawBatteryIcon(M5Canvas& cv, int x, int y, int pct, bool usbCharging) {
+    cv.drawRect(x, y, 26, 14, S6_WHITE);
+    cv.fillRect(x + 26, y + 4, 3, 6, S6_WHITE);
+
+    int clamped = constrain(pct, 0, 100);
+    int fillW = (clamped * 22) / 100;
+    uint16_t fillCol = (clamped <= 20) ? S6_RED : (clamped <= 45 ? S6_YELLOW : S6_GREEN);
+    if (fillW > 0) {
+        cv.fillRect(x + 2, y + 2, fillW, 10, fillCol);
+    }
+    if (usbCharging) {
+        cv.fillTriangle(x + 34, y, x + 30, y + 7, x + 34, y + 7, S6_YELLOW);
+        cv.fillTriangle(x + 33, y + 6, x + 37, y + 6, x + 32, y + 14, S6_YELLOW);
+    }
+}
+
+void drawWifiIcon(M5Canvas& cv, int x, int y, bool connected, bool configured) {
+    uint16_t col = connected ? S6_GREEN : (configured ? S6_YELLOW : S6_RED);
+    int cx = x + 9;
+    int cy = y + 13;
+    cv.fillCircle(cx, cy, 2, col);
+    drawThickArc(cv, cx, cy, 7, 5, 225.0f, 90.0f, col);
+    drawThickArc(cv, cx, cy, 12, 10, 225.0f, 90.0f, col);
+    if (!connected) {
+        cv.drawWideLine(x + 1, y + 2, x + 17, y + 14, 2.0f, S6_RED);
+    }
+}
+
+void drawThermometerIcon(M5Canvas& cv, int x, int y, uint16_t color) {
+    cv.drawRoundRect(x + 3, y, 6, 12, 3, color);
+    cv.fillCircle(x + 6, y + 13, 4, color);
+    cv.fillRect(x + 5, y + 5, 2, 7, color);
+}
+
+void drawDropletIcon(M5Canvas& cv, int x, int y, uint16_t color) {
+    cv.fillTriangle(x + 5, y, x + 1, y + 9, x + 9, y + 9, color);
+    cv.fillCircle(x + 5, y + 10, 4, color);
+}
+
+void drawHomeIcon(M5Canvas& cv, int x, int y, uint16_t color) {
+    cv.fillTriangle(x + 7, y, x, y + 7, x + 14, y + 7, color);
+    cv.fillRect(x + 2, y + 7, 10, 8, color);
+    cv.fillRect(x + 5, y + 10, 4, 5, S6_BLACK);
+}
+
+void drawWindIcon(M5Canvas& cv, int x, int y, uint16_t color) {
+    cv.drawFastHLine(x, y + 3, 12, color);
+    cv.drawFastHLine(x, y + 4, 12, color);
+    cv.drawCircle(x + 12, y + 2, 2, color);
+    cv.drawFastHLine(x + 2, y + 8, 14, color);
+    cv.drawFastHLine(x + 2, y + 9, 14, color);
+    cv.drawFastHLine(x, y + 13, 10, color);
+}
+
+void drawMoonPhase(M5Canvas& cv, int cx, int cy, int r, float phase0to1, bool darkBg) {
+    // Accurate astronomical lunar disc: Yellow lit portion vs Black shadow
+    // phase: 0.0 = New Moon, 0.25 = First Quarter, 0.5 = Full Moon, 0.75 = Last Quarter
+    float ph = fmodf(phase0to1, 1.0f);
+    if (ph < 0.0f) ph += 1.0f;
+    bool waxing = (ph <= 0.5f);
+    float k = cosf(ph * 2.0f * (float)M_PI); // +1 at New, 0 at Quarter, -1 at Full
+
+    if (!darkBg && r >= 16) {
+        cv.drawCircle(cx, cy, r + 3, S6_BLUE);
+    }
+    cv.fillCircle(cx, cy, r, S6_BLACK);
+
+    for (int dy = -r + 1; dy <= r - 1; ++dy) {
+        float halfW = sqrtf(fmaxf(0.0f, (float)(r * r - dy * dy)));
+        float termX = k * halfW; // terminator x offset
+        int xStart, xEnd;
+        if (waxing) {
+            // Right limb (+halfW) is illuminated, terminator sweeps from +halfW -> -halfW
+            xStart = (int)ceilf(termX);
+            xEnd   = (int)floorf(halfW);
+        } else {
+            // Left limb (-halfW) is illuminated, terminator sweeps from -halfW -> +halfW
+            xStart = (int)ceilf(-halfW);
+            xEnd   = (int)floorf(-termX);
+        }
+        if (xEnd >= xStart) {
+            cv.drawFastHLine(cx + xStart, cy + dy, xEnd - xStart + 1, S6_YELLOW);
+        }
+    }
+
+    uint16_t rim = darkBg ? S6_WHITE : S6_BLACK;
+    cv.drawCircle(cx, cy, r, rim);
+    if (r >= 16) cv.drawCircle(cx, cy, r - 1, rim);
+}
+
+void drawTempString(M5Canvas& cv, int x, int y, float tempC, bool showDecimal,
+                    bool showUnitC, const lgfx::IFont* font, uint16_t color,
+                    textdatum_t datum) {
+    char num[16];
+    if (showDecimal) snprintf(num, sizeof(num), "%.1f", tempC);
+    else snprintf(num, sizeof(num), "%.0f", tempC);
+
+    cv.setFont(font);
+    cv.setTextColor(color);
+    int numW = cv.textWidth(num);
+    int fh   = cv.fontHeight();
+    int degR = max(2, fh / 10);
+    int degSpace = degR * 2 + 4;
+    int cW = showUnitC ? cv.textWidth("C") : 0;
+    int totalW = numW + degSpace + cW;
+
+    int startX = x;
+    if (datum == middle_center || datum == top_center) startX = x - totalW / 2;
+    else if (datum == middle_right || datum == top_right) startX = x - totalW;
+
+    cv.setTextDatum(datum == top_left || datum == top_center || datum == top_right ? top_left : middle_left);
+    cv.drawString(num, startX, y);
+
+    // Draw crisp geometric degree ring at cap height
+    int degX = startX + numW + degR + 2;
+    int degY = (datum == top_left || datum == top_center || datum == top_right)
+                   ? (y + degR + 2)
+                   : (y - fh / 3 + degR);
+    cv.drawCircle(degX, degY, degR, color);
+    if (degR >= 3) cv.drawCircle(degX, degY, degR - 1, color);
+
+    if (showUnitC) {
+        cv.drawString("C", startX + numW + degSpace, y);
+    }
+}
+
+void drawSoundWaveIcon(M5Canvas& cv, int cx, int cy, int radius, bool active) {
+    cv.fillRect(cx - radius, cy - radius / 3, radius / 2, (radius * 2) / 3, S6_BLACK);
+    cv.fillTriangle(cx - radius / 2, cy - radius / 3,
+                    cx + radius / 6, cy - (radius * 3) / 4,
+                    cx + radius / 6, cy + (radius * 3) / 4, S6_BLUE);
+    cv.fillTriangle(cx - radius / 2, cy + radius / 3,
+                    cx - radius / 2, cy - radius / 3,
+                    cx + radius / 6, cy + (radius * 3) / 4, S6_BLUE);
+
+    if (active) {
+        drawThickArc(cv, cx + radius / 5, cy, radius * 2 / 3, radius * 2 / 3 - 4, -45.0f, 90.0f, S6_GREEN);
+        drawThickArc(cv, cx + radius / 5, cy, radius, radius - 4, -45.0f, 90.0f, S6_RED);
+    } else {
+        cv.drawWideLine(cx + radius / 3, cy - 10, cx + radius, cy + 10, 3.0f, S6_RED);
+        cv.drawWideLine(cx + radius / 3, cy + 10, cx + radius, cy - 10, 3.0f, S6_RED);
+    }
+}
+
+void drawLotusDivider(M5Canvas& cv, int cx, int y, int width) {
+    int half = width / 2;
+    cv.drawFastHLine(cx - half, y, half - 22, S6_RED);
+    cv.drawFastHLine(cx + 22, y, half - 22, S6_RED);
+    cv.fillEllipse(cx - 10, y, 7, 4, S6_RED);
+    cv.fillEllipse(cx + 10, y, 7, 4, S6_RED);
+    cv.fillEllipse(cx, y - 2, 5, 8, S6_YELLOW);
+    cv.drawEllipse(cx, y - 2, 5, 8, S6_RED);
+    cv.fillCircle(cx, y + 3, 3, S6_GREEN);
+}
+
+void drawArticleBadge(M5Canvas& cv, int x, int y, const char* article) {
+    uint16_t bg = S6_YELLOW;
+    uint16_t fg = S6_BLACK;
+    if (strcmp(article, "der") == 0) { bg = S6_BLUE;  fg = S6_WHITE; }
+    else if (strcmp(article, "die") == 0) { bg = S6_RED;   fg = S6_WHITE; }
+    else if (strcmp(article, "das") == 0) { bg = S6_GREEN; fg = S6_WHITE; }
+
+    cv.setFont(&fonts::FreeSansBold12pt7b);
+    int w = max(58, (int)cv.textWidth(article) + 22);
+    cv.fillRoundRect(x, y, w, 30, 8, bg);
+    cv.drawRoundRect(x, y, w, 30, 8, S6_BLACK);
+    cv.setTextDatum(middle_center);
+    cv.setTextColor(fg);
+    cv.drawString(article, x + w / 2, y + 15);
+}
+
+// ============================================================================
+// Miniature Vector Icons for the 9-App Bottom Dock (Replaces wordy labels!)
+// ============================================================================
+static void drawMiniAppIcon(M5Canvas& cv, AppView v, int cx, int cy, uint16_t col, uint16_t bgCol) {
+    switch (v) {
+        case AppView::DASHBOARD:
+            cv.fillRect(cx - 6, cy - 6, 5, 5, col);
+            cv.fillRect(cx + 1, cy - 6, 5, 5, col);
+            cv.fillRect(cx - 6, cy + 1, 5, 5, col);
+            cv.fillRect(cx + 1, cy + 1, 5, 5, col);
+            break;
+        case AppView::CALENDAR:
+            cv.drawRect(cx - 6, cy - 5, 13, 11, col);
+            cv.fillRect(cx - 6, cy - 5, 13, 3, col);
+            cv.fillRect(cx - 3, cy + 1, 3, 3, col);
+            break;
+        case AppView::PANCHANG:
+            // Crescent moon + star
+            cv.fillCircle(cx - 1, cy, 5, col);
+            cv.fillCircle(cx + 2, cy - 1, 4, bgCol);
+            cv.fillCircle(cx + 4, cy - 2, 1, col);
+            break;
+        case AppView::WEATHER:
+            cv.fillCircle(cx, cy, 4, col);
+            for (int k = 0; k < 4; ++k) {
+                float a = k * 45.0f * (float)M_PI / 180.0f;
+                cv.drawLine(cx + (int)(cosf(a)*7), cy + (int)(sinf(a)*7),
+                            cx - (int)(cosf(a)*7), cy - (int)(sinf(a)*7), col);
+            }
+            break;
+        case AppView::NEWS:
+            cv.drawRect(cx - 6, cy - 5, 13, 11, col);
+            cv.drawFastHLine(cx - 4, cy - 2, 9, col);
+            cv.drawFastHLine(cx - 4, cy + 1, 9, col);
+            cv.drawFastHLine(cx - 4, cy + 4, 6, col);
+            break;
+        case AppView::DICTIONARY:
+            cv.drawRect(cx - 7, cy - 5, 7, 10, col);
+            cv.drawRect(cx,     cy - 5, 7, 10, col);
+            break;
+        case AppView::GITA:
+            cv.fillTriangle(cx, cy - 6, cx - 5, cy + 4, cx + 5, cy + 4, col);
+            cv.drawFastHLine(cx - 6, cy + 5, 13, col);
+            break;
+        case AppView::PHOTO:
+            cv.drawRect(cx - 7, cy - 5, 14, 11, col);
+            cv.fillTriangle(cx - 5, cy + 5, cx - 1, cy - 1, cx + 3, cy + 5, col);
+            cv.fillCircle(cx + 3, cy - 2, 2, col);
+            break;
+        case AppView::RADIO:
+            cv.fillCircle(cx - 3, cy + 3, 3, col);
+            cv.drawFastVLine(cx, cy - 6, 9, col);
+            cv.drawFastHLine(cx, cy - 6, 5, col);
+            cv.drawFastHLine(cx, cy - 4, 5, col);
+            break;
+        default: break;
+    }
+}
+
+void drawAppDock(M5Canvas& cv, AppView active, const char* centerHint) {
+    const int yTop = SCREEN_H - 34;
+    cv.drawFastHLine(12, yTop, SCREEN_W - 24, S6_BLACK);
+
+    cv.fillTriangle(16, yTop + 17, 26, yTop + 11, 26, yTop + 23, S6_BLUE);
+    cv.fillTriangle(SCREEN_W - 16, yTop + 17, SCREEN_W - 26, yTop + 11, SCREEN_W - 26, yTop + 23, S6_BLUE);
+
+    const int count = (int)AppView::COUNT;
+    const int spacing = 32;
+    const int totalW = (count - 1) * spacing;
+    const int startX = (SCREEN_W - totalW) / 2 + 10;
+    const int iconY  = yTop + 17;
+
+    for (int i = 0; i < count; ++i) {
+        int ix = startX + i * spacing;
+        bool isAct = (i == (int)active);
+        if (isAct) {
+            cv.fillRoundRect(ix - 12, iconY - 11, 24, 22, 6, S6_BLUE);
+            drawMiniAppIcon(cv, static_cast<AppView>(i), ix, iconY, S6_WHITE, S6_BLUE);
+        } else {
+            drawMiniAppIcon(cv, static_cast<AppView>(i), ix, iconY, S6_BLACK, S6_WHITE);
+        }
+    }
+
+    if (centerHint && strlen(centerHint) > 0) {
+        cv.setFont(&fonts::DejaVu12);
+        cv.setTextDatum(middle_left);
+        cv.setTextColor(S6_BLACK);
+        cv.drawString(centerHint, 34, iconY);
+    }
+
+    cv.setFont(&fonts::DejaVu12);
+    cv.setTextDatum(middle_right);
+    cv.setTextColor(S6_BLUE);
+    cv.drawString("Hold B", SCREEN_W - 34, iconY);
+}
+
+// ============================================================================
+// 1-bit Monochrome Bitmap Blitter (for HarfBuzz-Shaped Devanagari Gita Verses)
+// ============================================================================
+void drawMonoBitmap(M5Canvas& cv, int x, int y, uint16_t w, uint16_t h,
+                    const uint8_t* bitmap, uint16_t fgColor) {
+    if (!bitmap || w == 0 || h == 0) return;
+    int stride = (w + 7) / 8;
+    for (int row = 0; row < h; ++row) {
+        const uint8_t* line = bitmap + row * stride;
+        for (int col = 0; col < w; ++col) {
+            if (line[col >> 3] & (0x80 >> (col & 7))) {
+                cv.drawPixel(x + col, y + row, fgColor);
+            }
+        }
+    }
+}
+
+// ============================================================================
+// QR Code Renderer (for Secure Self-Service Wi-Fi AP & Config URL)
+// ============================================================================
+void drawQrCode(M5Canvas& cv, int x, int y, int boxSize, const char* payload) {
+    if (!payload || strlen(payload) == 0) return;
+    QRCode qrcode;
+    uint8_t version = (strlen(payload) > 48) ? 5 : 3;
+    uint8_t* qrBytes = (uint8_t*)malloc(qrcode_getBufferSize(version));
+    if (!qrBytes) return;
+
+    qrcode_initText(&qrcode, qrBytes, version, ECC_LOW, payload);
+    int quiet = 2;
+    int totalModules = qrcode.size + quiet * 2;
+    int scale = max(2, boxSize / totalModules);
+    int actualSize = totalModules * scale;
+    int ox = x + (boxSize - actualSize) / 2;
+    int oy = y + (boxSize - actualSize) / 2;
+
+    cv.fillRect(x, y, boxSize, boxSize, S6_WHITE);
+    cv.drawRect(x, y, boxSize, boxSize, S6_BLACK);
+
+    for (uint8_t r = 0; r < qrcode.size; ++r) {
+        for (uint8_t c = 0; c < qrcode.size; ++c) {
+            if (qrcode_getModule(&qrcode, c, r)) {
+                cv.fillRect(ox + (c + quiet) * scale, oy + (r + quiet) * scale, scale, scale, S6_BLACK);
+            }
+        }
+    }
+    free(qrBytes);
+}
+
+// ============================================================================
+// Word-Wrapped Text Helper
+// ============================================================================
+int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
+                    int lineHeight, const String& text, uint16_t color) {
+    cv.setTextColor(color);
+    cv.setTextDatum(top_left);
+
+    int curY = y;
+    int lineCount = 0;
+    String word, line;
+    int len = text.length();
+
+    auto flushLine = [&](const String& ln) {
+        if (lineCount >= maxLines) return;
+        cv.drawString(ln, x, curY);
+        curY += lineHeight;
+        lineCount++;
+    };
+
+    for (int i = 0; i <= len && lineCount < maxLines; ++i) {
+        char ch = (i < len) ? text[i] : ' ';
+        if (ch == ' ' || ch == '\n' || ch == '\t') {
+            if (word.length() > 0) {
+                String trial = line.length() > 0 ? (line + " " + word) : word;
+                if (cv.textWidth(trial) <= maxW || line.length() == 0) {
+                    line = trial;
+                } else {
+                    flushLine(line);
+                    line = word;
+                }
+                word = "";
+            }
+            if (ch == '\n' && line.length() > 0) {
+                flushLine(line);
+                line = "";
+            }
+        } else {
+            word += ch;
+        }
+    }
+    if (line.length() > 0 && lineCount < maxLines) {
+        flushLine(line);
+    }
+    return curY;
+}
+
+} // namespace GfxWidgets

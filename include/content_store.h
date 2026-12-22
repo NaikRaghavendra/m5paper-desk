@@ -1,0 +1,47 @@
+#pragma once
+
+#include <Arduino.h>
+#include <FS.h>
+#include <M5Unified.h>
+#include <vector>
+#include "app_types.h"
+
+struct PhotoEntry {
+    String path;      // e.g., "/photos/sunrise.s6"
+    String name;      // e.g., "sunrise.s6"
+    bool onSd;        // true if stored on microSD card
+};
+
+class ContentStore {
+public:
+    bool begin(bool sdAvailable);
+    void setSdAvailable(bool sdAvailable) { _sdAvailable = sdAvailable; }
+
+    // Offline German -> English dictionary (hourly rotation + manual offset)
+    uint16_t getGermanWordCount();
+    bool loadGermanWord(uint32_t hourSeed, int16_t manualOffset, GermanWord& outWord);
+
+    // Offline Bhagavad Gita (pre-shaped Devanagari 1-bit RLE bitmaps + English meaning)
+    uint16_t getGitaVerseCount();
+    bool loadGitaVerse(uint32_t hourSeed, int16_t manualOffset, GitaVerse& outVerse);
+
+    // Photo Frame (internal LittleFS `/photos/` + optional microSD `/photos/`)
+    std::vector<PhotoEntry> listPhotos();
+    bool renderPhotoToCanvas(M5Canvas& canvas, const PhotoEntry& entry);
+    bool saveS6Photo(const String& filename, const uint8_t* data, size_t len, bool preferSd = false);
+    bool deletePhoto(const String& filename);
+
+    // Persistent offline cache for Weather & News
+    bool saveWeatherCache(const WeatherCache& wc);
+    bool loadWeatherCache(WeatherCache& wc);
+    bool saveNewsCache(const NewsCache& nc);
+    bool loadNewsCache(NewsCache& nc);
+
+private:
+    bool _sdAvailable = false;
+    uint16_t _wordCount = 0;
+    uint16_t _gitaCount = 0;
+
+    fs::FS& openBestDataFs(const char* path);
+    static bool decodePackBits(const uint8_t* src, size_t srcLen, uint8_t* dst, size_t dstLen);
+};
