@@ -13,9 +13,17 @@ bool HwManager::begin() {
     cfg.internal_mic  = false;
     M5.begin(cfg);
 
-    // Landscape 600x400 orientation for M5Paper Color C151
+    // Landscape 600x400 orientation for M5Paper Color C151:
+    // Verified against M5GFX 0.3.1 paper_color.svg + Panel_FrameBufferBase.inl (offset_rotation=0):
+    // r=3 maps logical (x,y) -> panel (fb_x=y, fb_y=599-x), placing the smooth edge on bottom,
+    // USB-C on left, PWR top-left, BtnB(G9) & BtnA(G10) top-right, and BtnC(G1) right-edge center.
     M5.Display.setRotation(3);
     M5.Display.setEpdMode(epd_mode_t::epd_quality);
+
+    // Button hold thresholds: snappy 450ms auto-scroll on Prev/Next, deliberate 2.0s hold for Setup Portal
+    M5.BtnA.setHoldThresh(450);
+    M5.BtnB.setHoldThresh(450);
+    M5.BtnC.setHoldThresh(2000);
 
     // Initialize M5PM1 Power Management IC on internal I2C
     m5pm1_err_t err = _pm1.begin(&M5.In_I2C, M5PM1_DEFAULT_ADDR, M5PM1_I2C_FREQ_100K);
@@ -317,4 +325,9 @@ bool HwManager::wasWokenByButton() const {
 bool HwManager::wasWokenByRtc() const {
     auto c = esp_sleep_get_wakeup_cause();
     return (c == ESP_SLEEP_WAKEUP_TIMER || c == ESP_SLEEP_WAKEUP_EXT0);
+}
+
+uint64_t HwManager::getWakeButtonMask() const {
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_EXT1) return 0;
+    return esp_sleep_get_ext1_wakeup_status();
 }

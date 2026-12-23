@@ -42,9 +42,10 @@ public:
     // Battery-first Deep Sleep with RX8130CE RTC wake + 3-Button GPIO wake
     void enterDeepSleepUntilNextRefresh(uint32_t sleepSeconds);
 
-    // Wakeup reason helper
+    // Wakeup reason helpers
     bool wasWokenByButton() const;
     bool wasWokenByRtc() const;
+    uint64_t getWakeButtonMask() const;
 
     M5PM1& pm1() { return _pm1; }
 

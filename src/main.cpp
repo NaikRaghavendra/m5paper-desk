@@ -32,14 +32,17 @@ static WeatherCache     g_weather;
 static NewsCache        g_news;
 
 // Button-settle navigation state (prevents chained 15s Spectra 6 refreshes!)
-static bool     g_navPending     = false;
-static uint32_t g_lastNavMs      = 0;
-static uint32_t g_lastActivityMs = 0;
-static int      g_lastRenderedHr = -1;
+static AppView  g_renderedView     = AppView::DASHBOARD;
+static bool     g_navPending       = false;
+static uint32_t g_lastNavMs        = 0;
+static uint32_t g_lastHoldRepeatMs = 0;
+static uint32_t g_lastActivityMs   = 0;
+static int      g_lastRenderedHr   = -1;
 
-static constexpr uint32_t NAV_SETTLE_MS       = 1500;   // Commit single e-ink refresh 1.5s after last tap
+static constexpr uint32_t NAV_SETTLE_MS         = 1250;  // Commit single e-ink refresh 1.25s after last scroll step
+static constexpr uint32_t NAV_HOLD_REPEAT_MS    = 320;   // Fast-scroll step rate while holding Prev/Next
 static constexpr uint32_t BATTERY_IDLE_SLEEP_MS = 25000; // Enter deep sleep 25s after user finishes interacting
-static constexpr uint32_t PORTAL_IDLE_EXIT_S  = 600;    // Auto-exit Config Portal after 10 min idle
+static constexpr uint32_t PORTAL_IDLE_EXIT_S    = 600;   // Auto-exit Config Portal after 10 min idle
 
 // ============================================================================
 // Helpers
@@ -69,6 +72,7 @@ static void renderAndFlush(bool allowDailyClean = false) {
 
     g_state.total_refreshes = g_cfgMgr.getTotalRefreshes();
     g_state.daily_refreshes = g_cfgMgr.getDailyRefreshes(nowTm.tm_yday);
+    g_renderedView   = g_state.current_view;
     g_lastRenderedHr = nowTm.tm_hour;
     g_hw.ledsOff();
 }
@@ -254,14 +258,29 @@ static void handleActionButtonShort() {
 static void stepAppView(int delta) {
     int next = ((int)g_state.current_view + delta + (int)AppView::COUNT) % (int)AppView::COUNT;
     g_state.current_view = static_cast<AppView>(next);
-    g_cfgMgr.setLastView(g_state.current_view);
 
-    // Instant zero-refresh feedback via RGB LED color + subtle tick; e-ink commits after settle
+    // Instant zero-refresh feedback via per-app RGB LED color + subtle audio tick.
+    // Higher pitch on Home (Dashboard) makes it easy to recognize while blind-scrolling.
     g_hw.setAppPreviewLed(g_state.current_view);
-    g_hw.playTick(g_cfg.sound_feedback, delta > 0 ? 2200 : 1700, 22);
-    g_navPending = true;
-    g_lastNavMs = millis();
-    g_lastActivityMs = millis();
+    uint16_t pitch = (g_state.current_view == AppView::DASHBOARD)
+                         ? 2800
+                         : (delta > 0 ? 2200 : 1700);
+    g_hw.playTick(g_cfg.sound_feedback, pitch, 22);
+    g_navPending       = true;
+    g_lastNavMs        = millis();
+    g_lastHoldRepeatMs = g_lastNavMs;
+    g_lastActivityMs   = g_lastNavMs;
+}
+
+static void commitPendingNavigation() {
+    g_navPending = false;
+    if (g_state.current_view == g_renderedView) {
+        // User scrolled back onto the screen already displayed on e-ink — skip redundant refresh!
+        g_hw.ledsOff();
+        return;
+    }
+    g_cfgMgr.setLastView(g_state.current_view);
+    renderAndFlush(false);
 }
 
 static void maybeGoToBatteryDeepSleep() {
@@ -292,13 +311,26 @@ void setup() {
     g_cfgMgr.loadConfig(g_cfg);
     g_hw.applyTimezone(g_cfg.tz_posix);
 
+    const bool wokeByRtc  = g_hw.wasWokenByRtc();
+    const bool wokeByBtn  = g_hw.wasWokenByButton();
+    const bool isColdBoot = (!wokeByRtc && !wokeByBtn);
+
     g_state.boot_count      = g_cfgMgr.incrementBootCount();
     g_state.wifi_configured = g_cfgMgr.hasWifiCredentials();
     g_state.sd_available    = g_hw.mountSdIfInserted();
-    g_state.current_view    = g_cfgMgr.getLastView();
     g_state.dict_offset     = g_cfgMgr.getDictOffset();
     g_state.gita_offset     = g_cfgMgr.getGitaOffset();
     g_state.photo_offset    = g_cfgMgr.getPhotoOffset();
+
+    // Cold boot ALWAYS starts on Home Screen (Dashboard).
+    // Hourly auto-refresh & deep-sleep wakes ALWAYS preserve whichever page the user switched to.
+    if (isColdBoot) {
+        g_state.current_view = AppView::DASHBOARD;
+        g_cfgMgr.setLastView(AppView::DASHBOARD);
+    } else {
+        g_state.current_view = g_cfgMgr.getLastView();
+    }
+    g_renderedView = g_state.current_view;
 
     g_store.begin(g_state.sd_available);
     g_store.loadWeatherCache(g_weather);
@@ -311,14 +343,33 @@ void setup() {
     g_hw.getLocalTime(nowTm);
 
     // If woken by scheduled timer during Quiet Hours, go straight back to sleep!
-    if (g_hw.wasWokenByRtc() && g_display.isQuietHours(g_cfg, nowTm.tm_hour)) {
+    if (wokeByRtc && g_display.isQuietHours(g_cfg, nowTm.tm_hour)) {
         uint32_t sleepSec = g_display.secondsUntilNextRefresh(g_cfg, nowTm);
         g_hw.enterDeepSleepUntilNextRefresh(sleepSec);
         return;
     }
 
-    // Optional hourly auto-rotation across views when woken by timer
-    if (g_hw.wasWokenByRtc() && g_cfg.auto_rotate_apps) {
+    // If woken from battery deep sleep by a physical button, do NOT waste 15s redrawing the old screen!
+    // Immediately apply the wake-button scroll step (or action) so rapid tapping works instantly.
+    if (wokeByBtn) {
+        g_lastRenderedHr = nowTm.tm_hour;
+        uint64_t wakeMask = g_hw.getWakeButtonMask();
+        if (wakeMask & (1ULL << PIN_BTN_A)) {
+            stepAppView(+1);
+        } else if (wakeMask & (1ULL << PIN_BTN_B)) {
+            stepAppView(-1);
+        } else if (wakeMask & (1ULL << PIN_BTN_C)) {
+            // If BtnC was already released during boot, run its short action; if still held, loop() handles 2s hold
+            if (digitalRead(PIN_BTN_C) == HIGH) {
+                handleActionButtonShort();
+            }
+        }
+        g_lastActivityMs = millis();
+        return;
+    }
+
+    // Optional hourly auto-rotation (OFF by default so auto-refresh stays on user's chosen page)
+    if (wokeByRtc && g_cfg.auto_rotate_apps) {
         int next = ((int)g_state.current_view + 1) % (int)AppView::RADIO; // skip radio in carousel
         g_state.current_view = static_cast<AppView>(next);
         g_cfgMgr.setLastView(g_state.current_view);
@@ -333,7 +384,7 @@ void setup() {
     g_lastActivityMs = millis();
 
     // If woken purely by scheduled hourly timer on battery (no button held), sleep right away!
-    if (g_hw.wasWokenByRtc() && !g_state.usb_powered && g_cfg.deep_sleep_on_battery) {
+    if (wokeByRtc && !g_state.usb_powered && g_cfg.deep_sleep_on_battery) {
         g_hw.getLocalTime(nowTm);
         uint32_t sleepSec = g_display.secondsUntilNextRefresh(g_cfg, nowTm);
         g_hw.enterDeepSleepUntilNextRefresh(sleepSec);
@@ -380,11 +431,13 @@ void loop() {
     }
 
     // 4. Physical button layout at setRotation(3) (600x400 landscape):
-    //    - Top-right inner:  Button B (G9,  M5.BtnB) -> Prev App / Vol- during Radio
-    //    - Top-right outer:  Button A (G10, M5.BtnA) -> Next App / Vol+ during Radio
-    //    - Right edge mid:   Button C (G1,  M5.BtnC) -> Action / Dbl-click / Hold Setup
-    if (M5.BtnB.wasClicked()) {
-        if (g_state.current_view == AppView::RADIO && g_radio.isPlaying()) {
+    //    - Top-right inner:  Button B (G9,  M5.BtnB) -> Prev App (tap or hold to fast-scroll) / Vol- during Radio
+    //    - Top-right outer:  Button A (G10, M5.BtnA) -> Next App (tap or hold to fast-scroll) / Vol+ during Radio
+    //    - Right edge mid:   Button C (G1,  M5.BtnC) -> Action / Commit scroll / Dbl-click / Hold 2s Setup
+    const bool radioVolMode = (g_state.current_view == AppView::RADIO && g_radio.isPlaying() && !g_navPending);
+
+    if (M5.BtnB.wasPressed()) {
+        if (radioVolMode) {
             g_cfg.volume = (uint8_t)max(20, (int)g_cfg.volume - 25);
             g_radio.setVolume(g_cfg.volume);
             g_cfgMgr.saveConfig(g_cfg);
@@ -395,10 +448,12 @@ void loop() {
         } else {
             stepAppView(-1);
         }
+    } else if (!radioVolMode && M5.BtnB.isHolding() && (millis() - g_lastHoldRepeatMs >= NAV_HOLD_REPEAT_MS)) {
+        stepAppView(-1);
     }
 
-    if (M5.BtnA.wasClicked()) {
-        if (g_state.current_view == AppView::RADIO && g_radio.isPlaying()) {
+    if (M5.BtnA.wasPressed()) {
+        if (radioVolMode) {
             g_cfg.volume = (uint8_t)min(255, (int)g_cfg.volume + 25);
             g_radio.setVolume(g_cfg.volume);
             g_cfgMgr.saveConfig(g_cfg);
@@ -409,12 +464,14 @@ void loop() {
         } else {
             stepAppView(+1);
         }
+    } else if (!radioVolMode && M5.BtnA.isHolding() && (millis() - g_lastHoldRepeatMs >= NAV_HOLD_REPEAT_MS)) {
+        stepAppView(+1);
     }
 
     // 5. Standalone Right-Edge Button C (G1, M5.BtnC):
-    //    - Hold (2.5s): Enter Secure Config Portal (WPA2 AP or LAN Web UI)
+    //    - Hold (2.0s): Enter Secure Config Portal (WPA2 AP or LAN Web UI)
     //    - Double-click: Photo -> BLE Photo RX; Radio -> Next Station
-    //    - Single-click: Context action for active app (or commit pending nav)
+    //    - Single-click: Immediately commit pending quick-scroll, or run app's context action
     if (M5.BtnC.wasHold()) {
         g_navPending = false;
         enterConfigPortal(false);
@@ -436,21 +493,20 @@ void loop() {
         }
     } else if (M5.BtnC.wasSingleClicked()) {
         if (g_navPending) {
-            // Immediately commit pending navigation
-            g_navPending = false;
-            renderAndFlush(false);
+            // Immediately commit pending navigation without waiting for NAV_SETTLE_MS
+            commitPendingNavigation();
         } else {
             handleActionButtonShort();
         }
     }
 
-    // 6. Commit settled app switch (single Spectra 6 e-ink refresh)
-    if (g_navPending && (millis() - g_lastNavMs >= NAV_SETTLE_MS)) {
-        g_navPending = false;
-        renderAndFlush(false);
+    // 6. Commit settled app switch ONLY after no scroll input for NAV_SETTLE_MS (single e-ink refresh)
+    if (g_navPending && !M5.BtnA.isPressed() && !M5.BtnB.isPressed() &&
+        (millis() - g_lastNavMs >= NAV_SETTLE_MS)) {
+        commitPendingNavigation();
     }
 
-    // 7. Scheduled hourly refresh when staying awake (e.g., USB-C plugged in)
+    // 7. Scheduled hourly refresh when staying awake (e.g., USB-C plugged in) — stays on current_view!
     static uint32_t lastClockPollMs = 0;
     if (millis() - lastClockPollMs >= 15000) {
         lastClockPollMs = millis();
@@ -458,7 +514,8 @@ void loop() {
 
         struct tm nowTm;
         g_hw.getLocalTime(nowTm);
-        if (nowTm.tm_hour != g_lastRenderedHr && !g_display.isQuietHours(g_cfg, nowTm.tm_hour) && !g_radio.isPlaying()) {
+        if (!g_navPending && nowTm.tm_hour != g_lastRenderedHr &&
+            !g_display.isQuietHours(g_cfg, nowTm.tm_hour) && !g_radio.isPlaying()) {
             performSyncIfDue(false);
             renderAndFlush(true);
         }
