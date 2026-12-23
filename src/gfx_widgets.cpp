@@ -461,128 +461,205 @@ static void drawMiniAppIcon(M5Canvas& cv, AppView v, int cx, int cy, uint16_t co
     }
 }
 
-// ---------------------------------------------------------------------------
-// Physical button indicators. The three side buttons sit on the device edge that
-// is at the BOTTOM of the screen in landscape (rotation 3): two close together on
-// the left, one on the right. Each hint is a small tab right above its button with
-// a tick pointing down at it - icons only, no letters.
-// ---------------------------------------------------------------------------
-static const int BTN_X[3] = {46, 125, 553};   // left, middle, right button centres (px)
-
-static void tabFrame(M5Canvas& cv, int cx, uint16_t fill) {
-    const int w = 34, h = 24, y = SCREEN_H - 36;
-    cv.fillRoundRect(cx - w / 2, y, w, h, 6, fill);
-    cv.drawRoundRect(cx - w / 2, y, w, h, 6, S6_BLACK);
-    // tick pointing down at the physical button below the screen edge
-    cv.fillTriangle(cx - 6, SCREEN_H - 10, cx + 6, SCREEN_H - 10, cx, SCREEN_H - 4, S6_BLACK);
+// ============================================================================
+// Reusable Small Vector Icons (Panchangam, Weather, Setup Prompts)
+// ============================================================================
+void drawSunriseIcon(M5Canvas& cv, int cx, int cy, uint16_t color) {
+    // Horizon line + rising half-sun + rays + tiny upward apex
+    cv.fillRect(cx - 8, cy + 3, 16, 2, color);
+    drawThickArc(cv, cx, cy + 3, 5, 0, -180.0f, 180.0f, color);
+    cv.drawLine(cx, cy - 6, cx, cy - 4, color);
+    cv.drawLine(cx - 6, cy - 2, cx - 4, cy, color);
+    cv.drawLine(cx + 6, cy - 2, cx + 4, cy, color);
+    cv.fillTriangle(cx - 2, cy - 4, cx + 2, cy - 4, cx, cy - 7, color);
 }
 
+void drawSunsetIcon(M5Canvas& cv, int cx, int cy, uint16_t color) {
+    // Horizon line + lower crescent/setting sun + tiny downward apex
+    cv.fillRect(cx - 8, cy + 3, 16, 2, color);
+    drawThickArc(cv, cx, cy + 3, 5, 0, -180.0f, 180.0f, color);
+    cv.fillTriangle(cx - 3, cy - 5, cx + 3, cy - 5, cx, cy - 1, color);
+    cv.drawLine(cx - 6, cy - 2, cx - 4, cy, color);
+    cv.drawLine(cx + 6, cy - 2, cx + 4, cy, color);
+}
+
+void drawStarIcon(M5Canvas& cv, int cx, int cy, int r, uint16_t color) {
+    int ri = max(2, (r * 45) / 100);
+    int px[10], py[10];
+    for (int i = 0; i < 10; ++i) {
+        float ang = (-90.0f + i * 36.0f) * (float)M_PI / 180.0f;
+        int rr = (i % 2 == 0) ? r : ri;
+        px[i] = cx + (int)roundf(cosf(ang) * rr);
+        py[i] = cy + (int)roundf(sinf(ang) * rr);
+    }
+    for (int i = 0; i < 10; ++i) {
+        int j = (i + 1) % 10;
+        cv.fillTriangle(cx, cy, px[i], py[i], px[j], py[j], color);
+    }
+}
+
+void drawDualRingsIcon(M5Canvas& cv, int cx, int cy, uint16_t col1, uint16_t col2) {
+    cv.drawCircle(cx - 4, cy, 5, col1);
+    cv.drawCircle(cx - 4, cy, 4, col1);
+    cv.drawCircle(cx + 4, cy, 5, col2);
+    cv.drawCircle(cx + 4, cy, 4, col2);
+}
+
+void drawBalanceTileIcon(M5Canvas& cv, int cx, int cy, uint16_t color) {
+    cv.fillRoundRect(cx - 7, cy - 6, 14, 12, 2, S6_YELLOW);
+    cv.drawRoundRect(cx - 7, cy - 6, 14, 12, 2, color);
+    cv.fillRect(cx - 1, cy - 6, 2, 12, color);
+}
+
+void drawGearIcon(M5Canvas& cv, int cx, int cy, uint16_t color, uint16_t bgCol) {
+    cv.fillCircle(cx, cy, 5, color);
+    for (int i = 0; i < 8; ++i) {
+        float a = i * 0.785398f;
+        cv.fillCircle(cx + (int)roundf(6.5f * cosf(a)), cy + (int)roundf(6.5f * sinf(a)), 2, color);
+    }
+    cv.fillCircle(cx, cy, 2, bgCol);
+}
+
+void drawArrowIcon(M5Canvas& cv, int cx, int cy, uint8_t dir, uint16_t color) {
+    switch (dir) {
+        case 0: // up
+            cv.fillTriangle(cx, cy - 4, cx - 4, cy + 3, cx + 4, cy + 3, color);
+            break;
+        case 1: // down
+            cv.fillTriangle(cx, cy + 4, cx - 4, cy - 3, cx + 4, cy - 3, color);
+            break;
+        case 2: // right
+            cv.fillRect(cx - 5, cy - 1, 6, 2, color);
+            cv.fillTriangle(cx, cy - 4, cx, cy + 4, cx + 5, cy, color);
+            break;
+        case 3: // left
+            cv.fillRect(cx - 1, cy - 1, 6, 2, color);
+            cv.fillTriangle(cx, cy - 4, cx, cy + 4, cx - 5, cy, color);
+            break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hardware-accurate edge button indicators for M5PaperColor C151 (rotation 3):
+//   Top edge:   Btn B (G9, x=458) = Prev/Vol-, Btn A (G10, x=544) = Next/Vol+
+//   Right edge: Btn C (G1, y=194) = Context Action / Hold Gear for Setup Portal
+//   Bottom edge: completely flat & button-free (hosts 9-app icon dock only).
+// ---------------------------------------------------------------------------
+static const int TOP_BTN_X[2] = {458, 544}; // B (left/prev), A (right/next)
+
 static void iconRefresh(M5Canvas& cv, int cx, int cy, uint16_t c) {
-    GfxWidgets::drawThickArc(cv, cx, cy, 8, 6, -60, 280, c);
-    cv.fillTriangle(cx + 2, cy - 11, cx + 2, cy - 3, cx + 9, cy - 7, c);
+    GfxWidgets::drawThickArc(cv, cx, cy, 7, 5, -60, 280, c);
+    cv.fillTriangle(cx + 2, cy - 10, cx + 2, cy - 2, cx + 8, cy - 6, c);
 }
 static void iconChevron(M5Canvas& cv, int cx, int cy, bool right, uint16_t c) {
     int d = right ? 1 : -1;
-    for (int t = 0; t < 3; t++) {
-        cv.drawLine(cx - 4 * d + t * d * 0, cy - 8 + 0, cx + 4 * d, cy, c);
-    }
-    cv.fillTriangle(cx - 5 * d, cy - 8, cx - 5 * d, cy + 8, cx + 6 * d, cy, c);
+    cv.fillTriangle(cx - 5 * d, cy - 7, cx - 5 * d, cy + 7, cx + 5 * d, cy, c);
 }
 static void iconSkip(M5Canvas& cv, int cx, int cy, uint16_t c) {
-    cv.fillTriangle(cx - 7, cy - 7, cx - 7, cy + 7, cx + 4, cy, c);
-    cv.fillRect(cx + 6, cy - 7, 3, 15, c);
+    cv.fillTriangle(cx - 6, cy - 6, cx - 6, cy + 6, cx + 3, cy, c);
+    cv.fillRect(cx + 4, cy - 6, 3, 13, c);
 }
 static void iconPlay(M5Canvas& cv, int cx, int cy, uint16_t c) {
-    cv.fillTriangle(cx - 5, cy - 8, cx - 5, cy + 8, cx + 8, cy, c);
+    cv.fillTriangle(cx - 4, cy - 7, cx - 4, cy + 7, cx + 7, cy, c);
 }
 static void iconStop(M5Canvas& cv, int cx, int cy, uint16_t c) {
-    cv.fillRect(cx - 7, cy - 7, 14, 14, c);
+    cv.fillRect(cx - 6, cy - 6, 12, 12, c);
 }
-static void iconSun(M5Canvas& cv, int cx, int cy, uint16_t c) {
-    cv.fillCircle(cx, cy, 5, c);
-    for (int i = 0; i < 8; i++) {
-        float a = i * 0.7854f;
-        cv.drawLine(cx + (int)(8 * cosf(a)), cy + (int)(8 * sinf(a)),
-                    cx + (int)(11 * cosf(a)), cy + (int)(11 * sinf(a)), c);
+static void iconSunMini(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    cv.fillCircle(cx, cy, 4, c);
+    for (int i = 0; i < 8; ++i) {
+        float a = i * 0.785398f;
+        cv.drawLine(cx + (int)roundf(6.5f * cosf(a)), cy + (int)roundf(6.5f * sinf(a)),
+                    cx + (int)roundf(9.0f * cosf(a)), cy + (int)roundf(9.0f * sinf(a)), c);
     }
 }
 static void iconBluetooth(M5Canvas& cv, int cx, int cy, uint16_t c) {
-    for (int t = 0; t < 2; t++) {
-        cv.drawLine(cx + t, cy - 9, cx + t, cy + 9, c);
-        cv.drawLine(cx - 6, cy - 5 + t, cx + 6, cy + 5 + t, c);
-        cv.drawLine(cx - 6, cy + 5 + t, cx + 6, cy - 5 + t, c);
-        cv.drawLine(cx, cy - 9 + t, cx + 6, cy - 5 + t, c);
-        cv.drawLine(cx, cy + 9 + t, cx + 6, cy + 5 + t, c);
+    for (int t = 0; t < 2; ++t) {
+        cv.drawLine(cx + t, cy - 8, cx + t, cy + 8, c);
+        cv.drawLine(cx - 5, cy - 4 + t, cx + 5, cy + 4 + t, c);
+        cv.drawLine(cx - 5, cy + 4 + t, cx + 5, cy - 4 + t, c);
+        cv.drawLine(cx, cy - 8 + t, cx + 5, cy - 4 + t, c);
+        cv.drawLine(cx, cy + 8 + t, cx + 5, cy + 4 + t, c);
     }
 }
 static void iconSpeaker(M5Canvas& cv, int cx, int cy, bool plus, uint16_t c) {
-    cv.fillRect(cx - 9, cy - 3, 5, 7, c);
-    cv.fillTriangle(cx - 4, cy - 3, cx - 4, cy + 3, cx + 1, cy + 7, c);
-    cv.fillTriangle(cx - 4, cy - 3, cx + 1, cy - 7, cx + 1, cy + 7, c);
-    cv.drawFastHLine(cx + 4, cy, 6, c);
-    if (plus) cv.drawFastVLine(cx + 7, cy - 3, 7, c);
-}
-static void iconGear(M5Canvas& cv, int cx, int cy, uint16_t c) {
-    cv.fillCircle(cx, cy, 6, c);
-    for (int i = 0; i < 8; i++) {
-        float a = i * 0.7854f;
-        cv.fillCircle(cx + (int)(8 * cosf(a)), cy + (int)(8 * sinf(a)), 2, c);
+    cv.fillRect(cx - 9, cy - 3, 5, 6, c);
+    cv.fillTriangle(cx - 4, cy - 3, cx - 4, cy + 3, cx + 1, cy + 6, c);
+    cv.fillTriangle(cx - 4, cy - 3, cx + 1, cy - 6, cx + 1, cy + 6, c);
+    cv.drawFastHLine(cx + 3, cy, 6, c);
+    cv.drawFastHLine(cx + 3, cy + 1, 6, c);
+    if (plus) {
+        cv.drawFastVLine(cx + 5, cy - 2, 6, c);
+        cv.drawFastVLine(cx + 6, cy - 2, 6, c);
     }
-    cv.fillCircle(cx, cy, 2, S6_WHITE);
 }
 
-void drawButtonHints(M5Canvas& cv, const char* hint) {
-    const int cy = SCREEN_H - 24;
-    auto has = [&](const char* k) { return strstr(hint, k) != nullptr; };
-    const bool vol = has("Vol");
-
-    // Left button: previous app (or volume down while radio plays)
-    tabFrame(cv, BTN_X[0], S6_WHITE);
-    if (vol) iconSpeaker(cv, BTN_X[0], cy, false, S6_BLACK);
-    else     iconChevron(cv, BTN_X[0], cy, false, S6_BLUE);
-
-    // Middle button: context action
-    tabFrame(cv, BTN_X[1], S6_YELLOW);
-    if (has("Stop"))                         iconStop(cv, BTN_X[1], cy, S6_BLACK);
-    else if (has("Play"))                    iconPlay(cv, BTN_X[1], cy, S6_BLACK);
-    else if (has("Tomorrow")) { cv.setFont(&fonts::FreeSansBold9pt7b); cv.setTextDatum(middle_center);
-                                cv.setTextColor(S6_BLACK); cv.drawString("+1", BTN_X[1], cy); }
-    else if (has("Today"))                   iconSun(cv, BTN_X[1], cy, S6_BLACK);
-    else if (has("BLE"))                     iconBluetooth(cv, BTN_X[1], cy, S6_BLUE);
-    else if (has("Next"))                    iconSkip(cv, BTN_X[1], cy, S6_BLACK);
-    else                                     iconRefresh(cv, BTN_X[1], cy, S6_BLACK);
-    // small gear = press-and-hold opens setup
-    iconGear(cv, BTN_X[1] + 36, cy, S6_BLUE);
-    cv.drawFastHLine(BTN_X[1] + 28, cy + 12, 16, S6_BLUE);
-
-    // Right button: next app (or volume up)
-    tabFrame(cv, BTN_X[2], S6_WHITE);
-    if (vol) iconSpeaker(cv, BTN_X[2], cy, true, S6_BLACK);
-    else     iconChevron(cv, BTN_X[2], cy, true, S6_BLUE);
+void drawTopButtonHints(M5Canvas& cv, bool volMode) {
+    // Two crisp white pills inside the black top bar aligned straight under G9 (458) & G10 (544)
+    for (int i = 0; i < 2; ++i) {
+        int cx = TOP_BTN_X[i];
+        bool isRight = (i == 1);
+        cv.fillRoundRect(cx - 16, 8, 32, 25, 6, S6_WHITE);
+        cv.fillTriangle(cx - 6, 8, cx + 6, 8, cx, 1, S6_WHITE);
+        if (volMode) {
+            iconSpeaker(cv, cx, 20, isRight, S6_BLACK);
+        } else {
+            iconChevron(cv, cx, 20, isRight, S6_BLUE);
+        }
+    }
 }
 
-void drawAppDock(M5Canvas& cv, AppView active, const char* centerHint) {
+void drawRightButtonHint(M5Canvas& cv, const char* hint) {
+    auto has = [&](const char* k) { return hint && strstr(hint, k) != nullptr; };
+
+    // Yellow vertical edge tab aligned with standalone right-edge Button C (G1, y=194)
+    const int tx = 569, ty = 156, tw = 24, th = 76;
+    cv.fillRoundRect(tx, ty, tw, th, 6, S6_YELLOW);
+    cv.drawRoundRect(tx, ty, tw, th, 6, S6_BLACK);
+    cv.fillTriangle(593, 188, 593, 200, 599, 194, S6_BLACK);
+
+    const int cx = tx + tw / 2; // 581
+    const int uy = 176;
+    if (has("Stop"))          iconStop(cv, cx, uy, S6_BLACK);
+    else if (has("Play"))     iconPlay(cv, cx, uy, S6_BLACK);
+    else if (has("Tomorrow")) {
+        cv.setFont(&fonts::FreeSansBold9pt7b);
+        cv.setTextDatum(middle_center);
+        cv.setTextColor(S6_BLACK);
+        cv.drawString("+1", cx, uy);
+    }
+    else if (has("Today"))    iconSunMini(cv, cx, uy, S6_BLACK);
+    else if (has("BLE"))      iconBluetooth(cv, cx, uy, S6_BLUE);
+    else if (has("Next"))     iconSkip(cv, cx, uy, S6_BLACK);
+    else                      iconRefresh(cv, cx, uy, S6_BLACK);
+
+    // Thin divider separating single-click action (top) from hold-for-setup gear (bottom)
+    cv.drawFastHLine(573, 196, 16, S6_BLACK);
+    drawGearIcon(cv, cx, 212, S6_BLUE, S6_YELLOW);
+    cv.fillRect(574, 224, 14, 2, S6_BLUE);
+}
+
+void drawAppDock(M5Canvas& cv, AppView active, const char* actionHint) {
     const int yTop = SCREEN_H - 34;
-    cv.drawFastHLine(12, yTop, SCREEN_W - 24, S6_BLACK);
+    cv.drawFastHLine(12, yTop, 552, S6_BLACK);
 
     const int count = (int)AppView::COUNT;
-    const int spacing = 32;
-    const int totalW = (count - 1) * spacing;
-    const int startX = 214;  // leaves room for the left button hints (ends ~x=172)
+    const int spacing = 38;
+    const int startX = (564 - (count - 1) * spacing) / 2; // 130
     const int iconY  = yTop + 17;
 
     for (int i = 0; i < count; ++i) {
         int ix = startX + i * spacing;
         bool isAct = (i == (int)active);
         if (isAct) {
-            cv.fillRoundRect(ix - 12, iconY - 11, 24, 22, 6, S6_BLUE);
+            cv.fillRoundRect(ix - 14, iconY - 11, 28, 22, 6, S6_BLUE);
             drawMiniAppIcon(cv, static_cast<AppView>(i), ix, iconY, S6_WHITE, S6_BLUE);
         } else {
             drawMiniAppIcon(cv, static_cast<AppView>(i), ix, iconY, S6_BLACK, S6_WHITE);
         }
     }
 
-    drawButtonHints(cv, centerHint ? centerHint : "");
+    drawRightButtonHint(cv, actionHint ? actionHint : "");
 }
 
 // ============================================================================

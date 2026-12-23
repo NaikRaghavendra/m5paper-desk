@@ -40,6 +40,16 @@ void drawMoonPhase(M5Canvas& cv, int cx, int cy, int radius, float phase0to1, bo
 void drawSoundWaveIcon(M5Canvas& cv, int cx, int cy, int radius, bool active);
 void drawLotusDivider(M5Canvas& cv, int cx, int y, int width);
 
+// Reusable vector icons for Panchangam, Weather, and Setup prompts
+void drawSunriseIcon(M5Canvas& cv, int cx, int cy, uint16_t color);
+void drawSunsetIcon(M5Canvas& cv, int cx, int cy, uint16_t color);
+void drawStarIcon(M5Canvas& cv, int cx, int cy, int r, uint16_t color);
+void drawDualRingsIcon(M5Canvas& cv, int cx, int cy, uint16_t col1, uint16_t col2);
+void drawBalanceTileIcon(M5Canvas& cv, int cx, int cy, uint16_t color);
+void drawGearIcon(M5Canvas& cv, int cx, int cy, uint16_t color, uint16_t bgCol = S6_WHITE);
+// dir: 0=up, 1=down, 2=right, 3=left
+void drawArrowIcon(M5Canvas& cv, int cx, int cy, uint8_t dir, uint16_t color);
+
 // Crisp numeric temperature with geometric degree ring (avoids missing 0xB0 glyph in 7-bit fonts)
 void drawTempString(M5Canvas& cv, int x, int y, float tempC, bool showDecimal,
                     bool showUnitC, const lgfx::IFont* font, uint16_t color,
@@ -48,9 +58,14 @@ void drawTempString(M5Canvas& cv, int x, int y, float tempC, bool showDecimal,
 // Color-coded German article/POS pill badge (Blue=der, Red=die, Green=das, Yellow+Black=other)
 void drawArticleBadge(M5Canvas& cv, int x, int y, const char* article);
 
-// Bottom navigation dock with crisp miniature vector icons for all 8 apps
-void drawButtonHints(M5Canvas& cv, const char* hint);
-void drawAppDock(M5Canvas& cv, AppView active, const char* centerIconHint);
+// Hardware-accurate edge button indicators for M5PaperColor C151 (setRotation(3)):
+//   Top edge:   Btn B (G9, x=458) = Prev/Vol-, Btn A (G10, x=544) = Next/Vol+
+//   Right edge: Btn C (G1, y=194) = Action / Hold Gear for Setup
+void drawTopButtonHints(M5Canvas& cv, bool volMode);
+void drawRightButtonHint(M5Canvas& cv, const char* hint);
+
+// Bottom navigation dock with crisp miniature vector icons for all 9 apps + right-edge Btn C hint
+void drawAppDock(M5Canvas& cv, AppView active, const char* actionHint);
 
 // Render 1-bit MSB-first monochrome bitmap (used for HarfBuzz-shaped Devanagari Gita verses)
 void drawMonoBitmap(M5Canvas& cv, int x, int y, uint16_t w, uint16_t h,

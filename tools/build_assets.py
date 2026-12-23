@@ -418,6 +418,94 @@ def render_devanagari_rle(text: str, font_path: str, font_size: int, max_w: int,
     return w, h, packbits_encode(bytes(raw))
 
 
+def render_devanagari_fit(text: str, font_path: str, sizes, max_w: int, max_h: int):
+    """Wrap HarfBuzz-shaped Devanagari text and pick the largest font size where
+    ALL wrapped lines fit completely inside (max_w, max_h) with zero dropped lines."""
+    layout_engine = ImageFont.Layout.RAQM if features.check("raqm") else ImageFont.Layout.BASIC
+    dummy_img = Image.new("L", (16, 16), 255)
+    dummy_draw = ImageDraw.Draw(dummy_img)
+
+    chosen = None
+    for font_size in sizes:
+        font = ImageFont.truetype(font_path, font_size, layout_engine=layout_engine)
+        lines = []
+        fits_w = True
+        for para in text.split("\n"):
+            words = para.strip().split()
+            if not words:
+                continue
+            cur = ""
+            for w in words:
+                trial = (cur + " " + w).strip()
+                bbox = dummy_draw.textbbox((0, 0), trial, font=font)
+                if bbox[2] - bbox[0] <= max_w - 4:
+                    cur = trial
+                elif not cur:
+                    cur = trial
+                    fits_w = False
+                else:
+                    lines.append(cur)
+                    cur = w
+                    wb = dummy_draw.textbbox((0, 0), w, font=font)
+                    if wb[2] - wb[0] > max_w - 4:
+                        fits_w = False
+            if cur:
+                lines.append(cur)
+
+        line_h = int(font_size * 1.48)
+        est_h = len(lines) * line_h + 6
+        if not fits_w or (est_h > max_h and font_size != sizes[-1]):
+            continue
+
+        canvas_h = max(est_h + 16, max_h + 16)
+        img = Image.new("L", (max_w, canvas_h), 255)
+        draw = ImageDraw.Draw(img)
+        y = 4
+        for line in lines:
+            draw.text((2, y), line, font=font, fill=0)
+            y += line_h
+
+        bw = img.point(lambda p: 255 if p < 155 else 0, mode="1")
+        bbox = bw.getbbox()
+        if not bbox:
+            return 8, 8, packbits_encode(b"\x00" * 8), font_size, len(lines), False
+        left, top, right, bottom = bbox
+        right = min(right + 2, max_w)
+        bottom_pad = bottom + 2
+        if bottom_pad - top <= max_h:
+            cropped = bw.crop((left, top, right, bottom_pad))
+            w, h = cropped.size
+            stride = (w + 7) // 8
+            raw = bytearray(stride * h)
+            px = cropped.load()
+            for row in range(h):
+                for col in range(w):
+                    if px[col, row]:
+                        raw[row * stride + (col >> 3)] |= (0x80 >> (col & 7))
+            return w, h, packbits_encode(bytes(raw)), font_size, len(lines), False
+        chosen = (bw, left, top, right, bottom_pad, font_size, len(lines))
+
+    # Fallback: smallest size, scale down gently only if taller than max_h
+    if chosen is not None:
+        bw, left, top, right, bottom_pad, font_size, nlines = chosen
+        cropped = bw.crop((left, top, right, bottom_pad))
+        if cropped.size[1] > max_h:
+            scale = max_h / float(cropped.size[1])
+            nw = max(8, int(round(cropped.size[0] * scale)))
+            cropped = cropped.resize((nw, max_h), Image.Resampling.NEAREST)
+        w, h = cropped.size
+        stride = (w + 7) // 8
+        raw = bytearray(stride * h)
+        px = cropped.load()
+        for row in range(h):
+            for col in range(w):
+                if px[col, row]:
+                    raw[row * stride + (col >> 3)] |= (0x80 >> (col & 7))
+        return w, h, packbits_encode(bytes(raw)), font_size, nlines, True
+
+    return 8, 8, packbits_encode(b"\x00" * 8), sizes[-1], 0, True
+
+
 def build_german_tsv():
     out_path = DATA_DIR / "de_en.tsv"
     with open(out_path, "w", encoding="utf-8") as f:
@@ -457,15 +545,28 @@ def build_gita_pack(gita_json_path=None):
         verses = DEFAULT_GITA_VERSES
 
     records = []
+    scaled_full = 0
+    scaled_mini = 0
+    min_mini_sz = 99
+    min_full_sz = 99
     for ch, vs, deva, iast, meaning in verses:
-        # Full Gita view: 536px wide, 118px max tall, bold 24px font
-        for fsz in (24, 22, 20, 18, 16):
-            fw, fh, f_rle = render_devanagari_rle(deva, font_path, fsz, 536, 118)
-            if len(deva.split("\n")) * fsz * 1.48 <= 118 or fsz == 16:
-                break
-        # Compact Dashboard strip: first line only, 306px wide, 38px tall, 18px font
-        first_line = deva.split("\n")[0].strip()
-        mw, mh, m_rle = render_devanagari_rle(first_line, font_path, 18, 306, 38)
+        # Full Gita view: 524px wide, 120px max tall
+        fw, fh, f_rle, fsz, _, f_scaled = render_devanagari_fit(
+            deva, font_path, (26, 24, 22, 20, 18, 16, 14), 524, 120
+        )
+        if f_scaled:
+            scaled_full += 1
+        min_full_sz = min(min_full_sz, fsz)
+
+        # Home Screen Gita card: COMPLETE Sanskrit verse (NO truncation!), 298px wide, 78px max tall
+        mw, mh, m_rle, msz, _, m_scaled = render_devanagari_fit(
+            deva, font_path, (22, 20, 18, 17, 16, 15, 14, 13, 12), 298, 78
+        )
+        if m_scaled:
+            scaled_mini += 1
+        min_mini_sz = min(min_mini_sz, msz)
+        if m_scaled or f_scaled:
+            print(f"[WARN] Scaled BG {ch}.{vs}: full={fw}x{fh}@{fsz} (scaled={f_scaled}), mini={mw}x{mh}@{msz} (scaled={m_scaled})")
 
         iast_b = iast.encode("utf-8")[:240]
         mean_b = meaning.encode("utf-8")[:360]

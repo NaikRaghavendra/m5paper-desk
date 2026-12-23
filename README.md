@@ -14,12 +14,19 @@ Regenerate assets: `python3 tools/build_assets.py` (`--gita-json` for the full 7
 
 ## First boot
 Device starts a WPA2 access point; its random password and a QR code are shown on screen.
-Join it, open the portal, enter Wi-Fi and settings. Later: hold B for the portal.
+Join it, open the portal, enter Wi-Fi and settings. Later: hold the standalone right-edge button for the portal.
 Without Wi-Fi the clock, rings, Panchang, moon, SHT40, dictionary and Gita still work.
 
-## Buttons
-A = previous app / volume down, C = next app / volume up, B = action (sync; Tomorrow on Panchang).
-Hold B = config portal. Double-click B: Photo = BLE receive, Radio = next station.
+## Buttons (`setRotation(3)`, smooth flat bottom edge)
+- **Top-left edge**: recessed **PWR** button (hardware power/reset/boot — not mapped to UI).
+- **Top-right inner (Btn B, GPIO9)**: previous app / volume down during radio.
+- **Top-right outer (Btn A, GPIO10)**: next app / volume up during radio.
+- **Right edge center (Btn C, GPIO1)**: context action (sync; Tomorrow/Today on Panchang; Play/Stop on Radio).
+  - **Hold (2.5s)**: config setup portal.
+  - **Double-click**: Photo = BLE receive, Radio = next station.
+- **Left edge**: USB-C and Grove PORT.A. **Right corners**: 2x RGB LEDs (GPIO21).
+
+On-screen icon tabs sit directly under the top-right buttons and beside the right-edge button (no A/B/C letters).
 
 ## Photos over Bluetooth
 Open `web/ble_photo_uploader.html` in Chrome (Web Bluetooth), connect, pick an image (dithered to Spectra 6).

@@ -379,8 +379,11 @@ void loop() {
         g_radio.loop(g_state);
     }
 
-    // 4. Button A (Left) / Button C (Right) handling
-    if (M5.BtnA.wasClicked()) {
+    // 4. Physical button layout at setRotation(3) (600x400 landscape):
+    //    - Top-right inner:  Button B (G9,  M5.BtnB) -> Prev App / Vol- during Radio
+    //    - Top-right outer:  Button A (G10, M5.BtnA) -> Next App / Vol+ during Radio
+    //    - Right edge mid:   Button C (G1,  M5.BtnC) -> Action / Dbl-click / Hold Setup
+    if (M5.BtnB.wasClicked()) {
         if (g_state.current_view == AppView::RADIO && g_radio.isPlaying()) {
             g_cfg.volume = (uint8_t)max(20, (int)g_cfg.volume - 25);
             g_radio.setVolume(g_cfg.volume);
@@ -394,7 +397,7 @@ void loop() {
         }
     }
 
-    if (M5.BtnC.wasClicked()) {
+    if (M5.BtnA.wasClicked()) {
         if (g_state.current_view == AppView::RADIO && g_radio.isPlaying()) {
             g_cfg.volume = (uint8_t)min(255, (int)g_cfg.volume + 25);
             g_radio.setVolume(g_cfg.volume);
@@ -408,28 +411,16 @@ void loop() {
         }
     }
 
-    // Long-press C on Radio switches to Next Station without refreshing needlessly
-    if (M5.BtnC.wasHold() && g_state.current_view == AppView::RADIO && g_cfg.radio_count > 1) {
-        g_cfg.active_radio_idx = (g_cfg.active_radio_idx + 1) % g_cfg.radio_count;
-        g_cfgMgr.saveConfig(g_cfg);
-        if (g_radio.isPlaying()) {
-            const RadioStationConfig& st = g_cfg.radio_stations[g_cfg.active_radio_idx];
-            g_radio.startStation(st, g_cfg.volume, g_state);
-        }
-        renderAndFlush(false);
-        g_lastActivityMs = millis();
-    }
-
-    // 5. Button B (Center):
+    // 5. Standalone Right-Edge Button C (G1, M5.BtnC):
     //    - Hold (2.5s): Enter Secure Config Portal (WPA2 AP or LAN Web UI)
-    //    - Double-click on Photo Frame: Enter Bluetooth (BLE) Photo Receiver
-    //    - Single-click: Context action for active app
-    if (M5.BtnB.wasHold()) {
+    //    - Double-click: Photo -> BLE Photo RX; Radio -> Next Station
+    //    - Single-click: Context action for active app (or commit pending nav)
+    if (M5.BtnC.wasHold()) {
         g_navPending = false;
         enterConfigPortal(false);
         return;
     }
-    if (M5.BtnB.wasDoubleClicked()) {
+    if (M5.BtnC.wasDoubleClicked()) {
         g_navPending = false;
         if (g_state.current_view == AppView::PHOTO) {
             enterBlePhotoMode();
@@ -443,7 +434,7 @@ void loop() {
             renderAndFlush(false);
             g_lastActivityMs = millis();
         }
-    } else if (M5.BtnB.wasSingleClicked()) {
+    } else if (M5.BtnC.wasSingleClicked()) {
         if (g_navPending) {
             // Immediately commit pending navigation
             g_navPending = false;
