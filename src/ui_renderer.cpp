@@ -134,21 +134,21 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
     const float dayPct   = (float)day * 100.0f / (float)dim;
 
     // Vertical divider between Left (Clock + Concentric Rings) and Right (Weather + Word + Gita)
-    cv.drawFastVLine(240, 44, SCREEN_H - 82, S6_BLACK);
+    cv.drawFastVLine(246, 44, SCREEN_H - 82, S6_BLACK);
 
     // ---------------- LEFT COLUMN: CLOCK + CONCENTRIC PROGRESS RINGS ----------------
     if (cfg.clock_style == ClockStyle::ANALOG_FACE) {
-        GfxWidgets::drawAnalogClock(cv, 60, 88, 38, nowTm.tm_hour, nowTm.tm_min);
+        GfxWidgets::drawAnalogClock(cv, 62, 88, 38, nowTm.tm_hour, nowTm.tm_min);
         char hm[12], ap[4];
         formatTimeStr(nowTm, cfg.use_24h, hm, sizeof(hm), ap);
         cv.setFont(&fonts::FreeSansBold18pt7b);
         cv.setTextDatum(middle_left);
         cv.setTextColor(S6_BLACK);
-        cv.drawString(hm, 108, 84);
+        cv.drawString(hm, 110, 84);
         if (ap[0]) {
             cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextColor(S6_BLUE);
-            cv.drawString(ap, 110, 112);
+            cv.drawString(ap, 112, 112);
         }
     } else {
         char hm[12], ap[4];
@@ -157,19 +157,19 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextSize(1);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_BLACK);
-        cv.drawString(hm, 120, 80);
+        cv.drawString(hm, 123, 80);
         if (ap[0]) {
             cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextColor(S6_RED);
-            cv.drawString(ap, 214, 84);
+            cv.drawString(ap, 218, 84);
         }
     }
 
     // Concentric Progress Rings (Outer=Year Blue, Mid=Months Green, Inner=Month Days Red)
-    GfxWidgets::drawConcentricYearRings(cv, 92, 224, 74, yearPct, monthPct, dayPct, doy, diy);
+    GfxWidgets::drawConcentricYearRings(cv, 95, 224, 76, yearPct, monthPct, dayPct, doy, diy);
 
     // Minimalist color-dot numeric legend right beside rings (minimal words!)
-    const int lx = 176;
+    const int lx = 180;
     const int ly = 174;
     char lbuf[20];
     cv.setFont(&fonts::FreeSansBold9pt7b);
@@ -194,18 +194,18 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
     cv.drawString(lbuf, lx + 10, ly + 56);
 
     // Remaining days badge (Yellow pill with crisp Black text)
-    cv.fillRoundRect(12, 328, 216, 28, 6, S6_YELLOW);
-    cv.drawRoundRect(12, 328, 216, 28, 6, S6_BLACK);
+    cv.fillRoundRect(12, 328, 222, 28, 6, S6_YELLOW);
+    cv.drawRoundRect(12, 328, 222, 28, 6, S6_BLACK);
     snprintf(lbuf, sizeof(lbuf), "+%dd  |  -%dd left", doy, rem);
     cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_center);
     cv.setTextColor(S6_BLACK);
-    cv.drawString(lbuf, 120, 342);
+    cv.drawString(lbuf, 123, 342);
 
-    // ---------------- RIGHT COLUMN TOP: TWO CONFIGURED CITIES WEATHER (x=248..564) ----------------
-    const int rx = 248;
-    const int rw = 316;                // leaves clean margin before right-edge Btn C tab (x=569)
-    const int cardW = (rw - 8) / 2;    // 154px each
+    // ---------------- RIGHT COLUMN TOP: FULL-WIDTH 2-CITY WEATHER (x=256..588) ----------------
+    const int rx = 256;
+    const int rw = 332;                // Full width to x=588 (above the side notch!)
+    const int cardW = (rw - 8) / 2;    // 162px each
 
     for (int s = 0; s < 2; ++s) {
         int cx = rx + s * (cardW + 8);
@@ -224,8 +224,8 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
 
         const CityWeather& cw = weather.slot[s];
         if (cw.valid) {
-            GfxWidgets::drawWeatherIcon(cv, cx + 30, cy + 56, 36, cw.wmo_code);
-            GfxWidgets::drawTempString(cv, cx + 62, cy + 52, cw.temp_c, false, false,
+            GfxWidgets::drawWeatherIcon(cv, cx + 32, cy + 56, 38, cw.wmo_code);
+            GfxWidgets::drawTempString(cv, cx + 66, cy + 52, cw.temp_c, false, false,
                                        &fonts::FreeSansBold18pt7b, S6_BLACK, middle_left);
 
             // Compact Hi/Lo + Raindrop %
@@ -234,32 +234,33 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
             cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextDatum(middle_left);
             cv.setTextColor(S6_RED);
-            cv.drawString(tStr, cx + 62, cy + 78);
+            cv.drawString(tStr, cx + 66, cy + 78);
 
-            GfxWidgets::drawDropletIcon(cv, cx + 109, cy + 71, S6_BLUE);
+            GfxWidgets::drawDropletIcon(cv, cx + 114, cy + 71, S6_BLUE);
             snprintf(tStr, sizeof(tStr), "%u%%", cw.precip_prob);
             cv.setTextColor(S6_BLUE);
-            cv.drawString(tStr, cx + 121, cy + 78);
+            cv.drawString(tStr, cx + 126, cy + 78);
         } else {
-            // Offline / not synced yet — icon-first placeholder (no "Hold B" text)
-            GfxWidgets::drawWeatherIcon(cv, cx + 30, cy + 58, 34, 2);
+            // Offline / not synced yet — icon-first placeholder
+            GfxWidgets::drawWeatherIcon(cv, cx + 32, cy + 58, 34, 2);
             cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextDatum(middle_left);
             cv.setTextColor(S6_BLACK);
-            cv.drawString(state.wifi_configured ? "Offline" : "No Wi-Fi", cx + 58, cy + 54);
-            GfxWidgets::drawGearIcon(cv, cx + 68, cy + 78, S6_BLUE, S6_WHITE);
-            GfxWidgets::drawArrowIcon(cv, cx + 88, cy + 78, 2, S6_BLUE);
+            cv.drawString(state.wifi_configured ? "Offline" : "No Wi-Fi", cx + 62, cy + 54);
+            GfxWidgets::drawGearIcon(cv, cx + 72, cy + 78, S6_BLUE, S6_WHITE);
+            GfxWidgets::drawArrowIcon(cv, cx + 92, cy + 78, 2, S6_BLUE);
         }
     }
 
-    // ---------------- RIGHT COLUMN MIDDLE: GERMAN -> ENGLISH WORD OF THE HOUR ----------------
+    // ---------------- RIGHT COLUMN MIDDLE: GERMAN WORD (hugs side notch at x=570) ----------------
     uint32_t hourSeed = computeHourSeed(nowTm);
     GermanWord gw;
     bool hasWord = store.loadGermanWord(hourSeed, state.dict_offset, gw);
 
     const int wy = 156;
     const int wh = 84;
-    cv.drawRoundRect(rx, wy, rw, wh, 8, S6_BLACK);
+    const int wordW = 314; // 256..570 — neatly hugs the 22px right-bezel notch (x=578..600)
+    cv.drawRoundRect(rx, wy, wordW, wh, 8, S6_BLACK);
     if (hasWord) {
         GfxWidgets::drawArticleBadge(cv, rx + 8, wy + 8, gw.article);
         cv.setFont(&fonts::FreeSansBold12pt7b);
@@ -268,10 +269,10 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         cv.drawString(gw.word, rx + 78, wy + 23);
 
         cv.setFont(&fonts::FreeSansBold9pt7b);
-        GfxWidgets::drawWrappedText(cv, rx + 10, wy + 44, rw - 18, 2, 18, String(gw.english), S6_BLUE);
+        GfxWidgets::drawWrappedText(cv, rx + 10, wy + 44, wordW - 18, 2, 18, String(gw.english), S6_BLUE);
     }
 
-    // ---------------- RIGHT COLUMN BOTTOM: FULL SANSKRIT GITA / PANCHANG / NEWS ----------------
+    // ---------------- RIGHT COLUMN BOTTOM: FULL-WIDTH SANSKRIT GITA / PANCHANG / NEWS ----------------
     const int gy = 248;
     const int gh = 112;
     cv.drawRoundRect(rx, gy, rw, gh, 8, S6_RED);
@@ -301,12 +302,12 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         drawId(cv, rx + 96, gy + 40, DEV_YOGA + pi.yoga_idx, false, S6_BLACK);
 
         GfxWidgets::drawSunriseIcon(cv, rx + 22, gy + 88, S6_RED);
-        GfxWidgets::drawSunsetIcon(cv, rx + 178, gy + 88, S6_BLUE);
+        GfxWidgets::drawSunsetIcon(cv, rx + 184, gy + 88, S6_BLUE);
         cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_left);
         cv.setTextColor(S6_BLACK);
         cv.drawString(pi.sunrise_str, rx + 38, gy + 89);
-        cv.drawString(pi.sunset_str, rx + 194, gy + 89);
+        cv.drawString(pi.sunset_str, rx + 200, gy + 89);
     } else {
         GitaVerse gv;
         if (store.loadGitaVerse(hourSeed, state.gita_offset, gv)) {
@@ -326,7 +327,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
                 PanchangDev::drawId(cv, rx + rw - 8, gy + 2, vid, false, S6_RED, 2);
             }
 
-            // Full Sanskrit verse ONLY (no English meaning on Home Screen!) centered in entire lower area
+            // Full Sanskrit verse ONLY (no English meaning on Home Screen!) centered across full 332px card
             const int areaY = gy + 28;
             const int areaH = gh - 34; // 78px
             int bx = rx + (rw - (int)gv.mini_w) / 2;
@@ -414,17 +415,15 @@ void UiRenderer::renderCalendar(M5Canvas& cv, const DeviceConfig& cfg,
         if (curCol >= 7) { curCol = 0; curRow++; }
     }
 
-    // Right: Large Concentric Progress Rings + Visual Bar Counters (clear of Btn C tab at x=569)
-    const int ringCx = 456;
+    // Right: Concentric rings naturally clear of notch + full-width bottom bars (x=356..588)
+    const int ringCx = 466;
     const int ringCy = 152;
-    GfxWidgets::drawConcentricYearRings(cv, ringCx, ringCy, 92, yearPct, monthPct, dayPct, doy, diy);
+    GfxWidgets::drawConcentricYearRings(cv, ringCx, ringCy, 94, yearPct, monthPct, dayPct, doy, diy);
 
-    // 3 Color-Coded Progress Stat Pills below rings
-    const int bx = 352;
-    const int bw = 208; // 352..560
+    const int bx = 356;
+    const int bw = 232; // 356..588 (below notch!)
     char statBuf[40];
 
-    // Elapsed vs Remaining bar
     cv.drawRoundRect(bx, 264, bw, 34, 6, S6_BLACK);
     int fillW = (int)((bw - 4) * yearPct / 100.0f);
     cv.fillRoundRect(bx + 2, 266, max(4, fillW), 30, 5, S6_BLUE);
@@ -434,45 +433,43 @@ void UiRenderer::renderCalendar(M5Canvas& cv, const DeviceConfig& cfg,
     cv.setTextColor(fillW > bw / 2 ? S6_WHITE : S6_BLACK);
     cv.drawString(statBuf, bx + bw / 2, 281);
 
-    // Mini legend row: Year / Month / Day %
     cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_left);
-    cv.fillCircle(bx + 6, 316, 5, S6_BLUE);
+    cv.fillCircle(bx + 8, 316, 5, S6_BLUE);
     snprintf(statBuf, sizeof(statBuf), "%.0f%%", yearPct);
     cv.setTextColor(S6_BLUE);
-    cv.drawString(statBuf, bx + 16, 316);
+    cv.drawString(statBuf, bx + 18, 316);
 
-    cv.fillCircle(bx + 72, 316, 5, S6_GREEN);
+    cv.fillCircle(bx + 82, 316, 5, S6_GREEN);
     snprintf(statBuf, sizeof(statBuf), "%d/12", mon);
     cv.setTextColor(S6_GREEN);
-    cv.drawString(statBuf, bx + 82, 316);
+    cv.drawString(statBuf, bx + 92, 316);
 
-    cv.fillCircle(bx + 144, 316, 5, S6_RED);
+    cv.fillCircle(bx + 162, 316, 5, S6_RED);
     snprintf(statBuf, sizeof(statBuf), "%d/%d", day, dim);
     cv.setTextColor(S6_RED);
-    cv.drawString(statBuf, bx + 154, 316);
+    cv.drawString(statBuf, bx + 172, 316);
 
-    // Week of year badge
     int weekNum = (doy - 1) / 7 + 1;
     snprintf(statBuf, sizeof(statBuf), "W%02d", weekNum);
-    cv.fillRoundRect(bx + 66, 332, 76, 22, 5, S6_YELLOW);
-    cv.drawRoundRect(bx + 66, 332, 76, 22, 5, S6_BLACK);
+    cv.fillRoundRect(bx + 78, 332, 76, 22, 5, S6_YELLOW);
+    cv.drawRoundRect(bx + 78, 332, 76, 22, 5, S6_BLACK);
     cv.setTextDatum(middle_center);
     cv.setTextColor(S6_BLACK);
-    cv.drawString(statBuf, bx + 104, 343);
+    cv.drawString(statBuf, bx + 116, 343);
 
     GfxWidgets::drawAppDock(cv, AppView::CALENDAR, "Refresh");
 }
 
 // ============================================================================
-// 3. WEATHER DETAIL (2 Selected Cities Side-by-Side + Onboard SHT40 Desk Bar)
+// 3. WEATHER DETAIL (2 Full-Width Cities Side-by-Side + Onboard SHT40 Desk Bar)
 // ============================================================================
 void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
                                const RuntimeState& state, const struct tm& nowTm,
                                const WeatherCache& weather) {
     drawTopStatusBar(cv, cfg, state, nowTm);
 
-    const int cardW = 268; // 14..282 and 290..558 (clear of right-edge Btn C tab)
+    const int cardW = 282; // 14..296 and 304..586 (full width; notch cleanly cuts into Card 2 right padding)
     const int cardH = 248;
     static const char* const slotHours[4] = {"06h", "12h", "18h", "22h"};
 
@@ -500,17 +497,17 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
 
         const CityWeather& cw = weather.slot[s];
         if (cw.valid) {
-            GfxWidgets::drawWeatherIcon(cv, x + 50, y + 84, 54, cw.wmo_code);
+            GfxWidgets::drawWeatherIcon(cv, x + 52, y + 84, 56, cw.wmo_code);
 
-            GfxWidgets::drawTempString(cv, x + 94, y + 76, cw.temp_c, true, true,
+            GfxWidgets::drawTempString(cv, x + 100, y + 76, cw.temp_c, true, true,
                                        &fonts::FreeSansBold24pt7b, S6_BLACK, middle_left);
 
             // Crisp Hi / Lo arrow icons with geometric degree rings
-            GfxWidgets::drawArrowIcon(cv, x + 102, y + 114, 0, S6_RED);
-            GfxWidgets::drawTempString(cv, x + 112, y + 114, cw.temp_max, false, false,
+            GfxWidgets::drawArrowIcon(cv, x + 106, y + 114, 0, S6_RED);
+            GfxWidgets::drawTempString(cv, x + 116, y + 114, cw.temp_max, false, false,
                                        &fonts::FreeSansBold9pt7b, S6_RED, middle_left);
-            GfxWidgets::drawArrowIcon(cv, x + 168, y + 114, 1, S6_BLUE);
-            GfxWidgets::drawTempString(cv, x + 178, y + 114, cw.temp_min, false, false,
+            GfxWidgets::drawArrowIcon(cv, x + 174, y + 114, 1, S6_BLUE);
+            GfxWidgets::drawTempString(cv, x + 184, y + 114, cw.temp_min, false, false,
                                        &fonts::FreeSansBold9pt7b, S6_BLUE, middle_left);
 
             // Metrics strip with intuitive icons (Raindrop %, Humidity droplet, Wind)
@@ -523,19 +520,20 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
             cv.setTextColor(S6_BLUE);
             cv.drawString(buf, x + 32, y + 152);
 
-            GfxWidgets::drawDropletIcon(cv, x + 90, y + 143, S6_GREEN);
+            GfxWidgets::drawDropletIcon(cv, x + 96, y + 143, S6_GREEN);
             snprintf(buf, sizeof(buf), "%u%%", cw.humidity);
             cv.setTextColor(S6_GREEN);
-            cv.drawString(buf, x + 106, y + 152);
+            cv.drawString(buf, x + 112, y + 152);
 
-            GfxWidgets::drawWindIcon(cv, x + 168, y + 144, S6_BLACK);
+            GfxWidgets::drawWindIcon(cv, x + 176, y + 144, S6_BLACK);
             snprintf(buf, sizeof(buf), "%.0f", cw.wind_kmh);
             cv.setTextColor(S6_BLACK);
-            cv.drawString(buf, x + 190, y + 152);
+            cv.drawString(buf, x + 198, y + 152);
 
-            // 4-slot Day Timeline (06h / 12h / 18h / 22h) with mini weather icons
+            // 4-slot Day Timeline (06h / 12h / 18h / 22h) — Card 2 keeps 22h left of x=574
             cv.drawFastHLine(x + 12, y + 170, cardW - 24, S6_BLACK);
-            int subW = (cardW - 16) / 4;
+            int timelineW = (s == 1) ? (cardW - 30) : (cardW - 16);
+            int subW = timelineW / 4;
             for (int k = 0; k < 4; ++k) {
                 int sx = x + 8 + k * subW + subW / 2;
                 cv.setFont(&fonts::FreeSansBold9pt7b);
@@ -556,16 +554,15 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
             cv.setTextDatum(middle_center);
             cv.setTextColor(S6_RED);
             cv.drawString("No Forecast Yet", x + cardW / 2, y + 174);
-            // Icon prompt: Wi-Fi + Gear -> right edge button
             GfxWidgets::drawWifiIcon(cv, x + cardW / 2 - 36, y + 196, false, state.wifi_configured);
             GfxWidgets::drawArrowIcon(cv, x + cardW / 2, y + 204, 2, S6_BLACK);
             GfxWidgets::drawGearIcon(cv, x + cardW / 2 + 24, y + 204, S6_BLUE, S6_WHITE);
         }
     }
 
-    // Bottom Indoor Desk SHT40 Sensor Panel (works 100% offline!)
+    // Bottom Full-Width Indoor Desk SHT40 Sensor Panel (14..586)
     const int iy = 302;
-    const int iw = 544; // 14..558
+    const int iw = SCREEN_W - 28; // 572
     cv.fillRoundRect(14, iy, iw, 54, 8, S6_YELLOW);
     cv.drawRoundRect(14, iy, iw, 54, 8, S6_BLACK);
 
@@ -576,17 +573,17 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
     cv.drawString("DESK", 52, iy + 27);
 
     if (state.sht.valid) {
-        GfxWidgets::drawThermometerIcon(cv, 150, iy + 18, S6_RED);
-        GfxWidgets::drawTempString(cv, 170, iy + 27, state.sht.temp_c, true, true,
+        GfxWidgets::drawThermometerIcon(cv, 152, iy + 18, S6_RED);
+        GfxWidgets::drawTempString(cv, 172, iy + 27, state.sht.temp_c, true, true,
                                    &fonts::FreeSansBold18pt7b, S6_BLACK, middle_left);
 
-        GfxWidgets::drawDropletIcon(cv, 304, iy + 19, S6_BLUE);
+        GfxWidgets::drawDropletIcon(cv, 312, iy + 19, S6_BLUE);
         char sbuf[20];
         snprintf(sbuf, sizeof(sbuf), "%.0f%% RH", state.sht.humidity);
         cv.setFont(&fonts::FreeSansBold18pt7b);
         cv.setTextDatum(middle_left);
         cv.setTextColor(S6_BLUE);
-        cv.drawString(sbuf, 324, iy + 27);
+        cv.drawString(sbuf, 332, iy + 27);
     } else {
         cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.drawString("SHT40 offline", 156, iy + 27);
@@ -616,8 +613,8 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
     uint8_t totalPages = max((uint8_t)1, (uint8_t)((news.count + perPage - 1) / perPage));
     uint8_t page = state.news_page % totalPages;
 
-    // Header strip (keep clear of right-edge Btn C tab at x=569)
-    const int maxR = 562;
+    // Header strip (full width; only rows intersecting notch y=160..228 wrap left of x=568)
+    const int maxR = 584;
     cv.setFont(&fonts::FreeSansBold12pt7b);
     cv.setTextDatum(middle_left);
     cv.setTextColor(S6_RED);
@@ -636,11 +633,11 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setFont(&fonts::FreeSansBold12pt7b);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_BLACK);
-        cv.drawString("No Cached News Headlines", 288, 180);
+        cv.drawString("No Cached News Headlines", SCREEN_W / 2, 180);
         // Clean icon prompt: Wi-Fi + Arrow + Setup Gear
-        GfxWidgets::drawWifiIcon(cv, 240, 206, false, state.wifi_configured);
-        GfxWidgets::drawArrowIcon(cv, 288, 214, 2, S6_BLACK);
-        GfxWidgets::drawGearIcon(cv, 324, 214, S6_BLUE, S6_WHITE);
+        GfxWidgets::drawWifiIcon(cv, 252, 206, false, state.wifi_configured);
+        GfxWidgets::drawArrowIcon(cv, 300, 214, 2, S6_BLACK);
+        GfxWidgets::drawGearIcon(cv, 336, 214, S6_BLUE, S6_WHITE);
     } else {
         int y = 76;
         for (uint8_t i = 0; i < perPage; ++i) {
@@ -666,13 +663,17 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
             cv.setTextColor(S6_BLUE);
             cv.drawString(item.source, 66, y + 15);
 
-            // Headline (max 2 clean lines, fits cleanly before x=562)
+            // Headline (rows 1 & 2 hug the bezel notch; rows 0 & 3 run full width)
+            bool hugsNotch = (y + 66 > 158 && y < 230);
+            int rowMaxR = hugsNotch ? 568 : maxR;
             cv.setFont(&fonts::FreeSansBold9pt7b);
-            GfxWidgets::drawWrappedText(cv, 66, y + 27, maxR - 66, 2, 19, String(item.title), S6_BLACK);
+            GfxWidgets::drawWrappedText(cv, 66, y + 27, rowMaxR - 66, 2, 19, String(item.title), S6_BLACK);
 
             y += 71;
             if (i < perPage - 1) {
-                cv.drawFastHLine(16, y - 4, maxR - 16, S6_BLACK);
+                int divY = y - 4;
+                int divR = (divY >= 158 && divY <= 230) ? 570 : maxR;
+                cv.drawFastHLine(16, divY, divR - 16, S6_BLACK);
             }
         }
     }
@@ -706,7 +707,7 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
     cv.drawString("EN", 108, 57);
 
     const int cardX = 16;
-    const int cardW = 544; // 16..560 (clear of right-edge Btn C tab)
+    const int cardW = 568; // 16..584 full width (white-halo notch cuts cleanly into right padding)
 
     if (ok) {
         char idxBuf[20];
@@ -716,7 +717,7 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextColor(S6_BLACK);
         cv.drawString(idxBuf, cardX + cardW, 57);
 
-        // Main Word Card
+        // Main Word Card (full width; inner English text stops left of x=564 clear of notch)
         cv.drawRoundRect(cardX, 80, cardW, 144, 12, S6_BLACK);
         cv.drawRoundRect(cardX + 1, 81, cardW - 2, 142, 11, S6_BLACK);
 
@@ -730,11 +731,11 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
 
         cv.drawFastHLine(cardX + 16, 148, cardW - 32, S6_BLUE);
 
-        // English Meaning
+        // English Meaning (wrapped safely clear of bezel notch at x=576..600)
         cv.setFont(&fonts::FreeSansBold12pt7b);
-        GfxWidgets::drawWrappedText(cv, cardX + 16, 162, cardW - 32, 2, 26, String(gw.english), S6_BLUE);
+        GfxWidgets::drawWrappedText(cv, cardX + 16, 162, cardW - 52, 2, 26, String(gw.english), S6_BLUE);
 
-        // Example Sentence Box
+        // Example Sentence Box (entirely below notch, full width)
         cv.fillRoundRect(cardX, 238, cardW, 112, 10, S6_WHITE);
         cv.drawRoundRect(cardX, 238, cardW, 112, 10, S6_GREEN);
         cv.fillRect(cardX, 238, 8, 112, S6_GREEN);
@@ -748,7 +749,7 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setFont(&fonts::FreeSansBold12pt7b);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_RED);
-        cv.drawString("Upload LittleFS data (pio run -t uploadfs)", 288, 195);
+        cv.drawString("Upload LittleFS data (pio run -t uploadfs)", SCREEN_W / 2, 195);
     }
 
     GfxWidgets::drawAppDock(cv, AppView::DICTIONARY, "Next");
@@ -766,9 +767,9 @@ void UiRenderer::renderGita(M5Canvas& cv, const DeviceConfig& cfg,
     GitaVerse gv;
     bool ok = store.loadGitaVerse(seed, state.gita_offset, gv);
 
-    // Ornate double Spectra 6 border (clear of right-edge Btn C tab at x=569)
-    const int bx0 = 14, bw = 548; // 14..562
-    const int centerX = bx0 + bw / 2; // 288
+    // Full-width ornate double Spectra 6 border (white-halo notch cuts cleanly into right border)
+    const int bx0 = 14, bw = 572; // 14..586
+    const int centerX = bx0 + bw / 2; // 300
     cv.drawRoundRect(bx0, 44, bw, SCREEN_H - 82, 10, S6_RED);
     cv.drawRoundRect(bx0 + 4, 48, bw - 8, SCREEN_H - 90, 8, S6_BLACK);
 
@@ -782,18 +783,18 @@ void UiRenderer::renderGita(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextColor(S6_WHITE);
         cv.drawString(ref, centerX, 70);
 
-        // Crisp HarfBuzz-Shaped Devanagari Shloka Bitmap (centered inside 18..558)
+        // Crisp HarfBuzz-Shaped Devanagari Shloka Bitmap (max 532px -> spans <= 34..566, clear of notch)
         int sx = centerX - (int)gv.full_w / 2;
         int sy = 94;
-        GfxWidgets::drawMonoBitmap(cv, max(bx0 + 8, sx), sy, gv.full_w, gv.full_h, gv.full_bitmap, S6_BLACK);
+        GfxWidgets::drawMonoBitmap(cv, max(bx0 + 16, sx), sy, gv.full_w, gv.full_h, gv.full_bitmap, S6_BLACK);
 
-        // Stylized Lotus Divider
+        // Stylized Lotus Divider (spans 62..538, clear of notch)
         int divY = min(218, sy + (int)gv.full_h + 14);
-        GfxWidgets::drawLotusDivider(cv, centerX, divY, bw - 68);
+        GfxWidgets::drawLotusDivider(cv, centerX, divY, bw - 96);
 
-        // English Meaning (full dedicated view keeps both Devanagari and English)
+        // English Meaning (32..564, balanced & always clear of notch even on short verses)
         cv.setFont(&fonts::FreeSansBold9pt7b);
-        GfxWidgets::drawWrappedText(cv, 30, divY + 14, 516, 5, 22, gv.meaning, S6_BLUE);
+        GfxWidgets::drawWrappedText(cv, 32, divY + 14, 532, 5, 22, gv.meaning, S6_BLUE);
 
         gv.clear();
     } else {
@@ -818,10 +819,10 @@ void UiRenderer::renderPhoto(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setFont(&fonts::FreeSansBold12pt7b);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_BLUE);
-        cv.drawString("PHOTO FRAME", 288, 145);
+        cv.drawString("PHOTO FRAME", SCREEN_W / 2, 145);
         cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextColor(S6_BLACK);
-        cv.drawString("Send photos via Bluetooth (BLE), Web Portal, or SD", 288, 190);
+        cv.drawString("Send photos via Bluetooth (BLE), Web Portal, or SD", SCREEN_W / 2, 190);
         GfxWidgets::drawAppDock(cv, AppView::PHOTO, "BLE");
         return;
     }
@@ -886,19 +887,20 @@ void UiRenderer::renderRadio(M5Canvas& cv, const DeviceConfig& cfg,
         cv.drawRect(bx, 318 - bh, 12, bh, S6_BLACK);
     }
 
-    // Right: Station List (x=244..564, clear of right-edge Btn C tab)
-    cv.drawFastVLine(232, 46, SCREEN_H - 86, S6_BLACK);
+    // Right: Station List (full width 248..588; middle rows intersecting y=160..228 hug notch at x=570)
+    cv.drawFastVLine(236, 46, SCREEN_H - 86, S6_BLACK);
     int y = 50;
-    const int stX = 244;
-    const int stW = 320;
+    const int stX = 248;
     for (uint8_t i = 0; i < cfg.radio_count && i < 6; ++i) {
         bool active = (i == cfg.active_radio_idx);
+        bool hugsNotch = (y + 44 > 156 && y < 230);
+        int rowW = hugsNotch ? 322 : 340; // 248..570 vs 248..588
         if (active) {
-            cv.fillRoundRect(stX, y, stW, 44, 8, S6_YELLOW);
-            cv.drawRoundRect(stX, y, stW, 44, 8, S6_BLACK);
-            cv.drawRoundRect(stX + 1, y + 1, stW - 2, 42, 7, S6_BLACK);
+            cv.fillRoundRect(stX, y, rowW, 44, 8, S6_YELLOW);
+            cv.drawRoundRect(stX, y, rowW, 44, 8, S6_BLACK);
+            cv.drawRoundRect(stX + 1, y + 1, rowW - 2, 42, 7, S6_BLACK);
         } else {
-            cv.drawRoundRect(stX, y, stW, 44, 8, S6_BLACK);
+            cv.drawRoundRect(stX, y, rowW, 44, 8, S6_BLACK);
         }
 
         // Region pill
@@ -1049,35 +1051,35 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
                                        state.panchang_day_offset);
     using namespace PanchangDev;
 
-    // ---------------- LEFT CARD (x=12..224, y=44..358) ----------------
-    cv.fillRoundRect(12, 44, 212, 28, 6, S6_RED);
+    // ---------------- LEFT CARD (x=12..226, y=44..358) ----------------
+    cv.fillRoundRect(12, 44, 214, 28, 6, S6_RED);
     drawId(cv, 20, 44, DEV_LABEL + 0, false, S6_WHITE); // पंचांग
     cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_right);
     cv.setTextColor(S6_WHITE);
-    cv.drawString(p.city_name, 216, 58);
+    cv.drawString(p.city_name, 218, 58);
 
-    cv.drawRoundRect(12, 72, 212, 286, 6, S6_BLACK);
-    GfxWidgets::drawMoonPhase(cv, 118, 112, 34, p.moon_phase, false);
+    cv.drawRoundRect(12, 72, 214, 286, 6, S6_BLACK);
+    GfxWidgets::drawMoonPhase(cv, 119, 112, 34, p.moon_phase, false);
 
     int hw = headerWidth(p, true);
-    drawHeader(cv, 118 - hw / 2, 150, p, true, S6_BLACK);
-    drawId(cv, 118, 190, idTithi(p), true, S6_RED, 1);
+    drawHeader(cv, 119 - hw / 2, 150, p, true, S6_BLACK);
+    drawId(cv, 119, 190, idTithi(p), true, S6_RED, 1);
 
     // Vrata pill (yellow + star + Devanagari) or Ritu · Vara
     int vid = idVrata(p);
     if (vid >= 0) {
-        cv.fillRoundRect(22, 232, 192, 30, 15, S6_YELLOW);
-        cv.drawRoundRect(22, 232, 192, 30, 15, S6_RED);
+        cv.fillRoundRect(22, 232, 194, 30, 15, S6_YELLOW);
+        cv.drawRoundRect(22, 232, 194, 30, 15, S6_RED);
         int vw = widthOf(vid, false);
         int totalV = 16 + vw;
-        int vx0 = 118 - totalV / 2;
+        int vx0 = 119 - totalV / 2;
         GfxWidgets::drawStarIcon(cv, vx0 + 5, 247, 6, S6_RED);
         drawId(cv, vx0 + 16, 233, vid, false, S6_RED);
     } else {
         int rw = widthOf(DEV_RITU + p.ritu_idx, false);
         int vw = widthOf(DEV_VARA + p.vara_idx, false);
-        int x0 = 118 - (rw + 14 + vw) / 2;
+        int x0 = 119 - (rw + 14 + vw) / 2;
         drawId(cv, x0, 233, DEV_RITU + p.ritu_idx, false, S6_GREEN);
         cv.fillCircle(x0 + rw + 7, 247, 2, S6_BLACK);
         drawId(cv, x0 + rw + 14, 233, DEV_VARA + p.vara_idx, false, S6_BLACK);
@@ -1087,7 +1089,7 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
     {
         int sy = p.shaka_year, w = 0;
         int total = widthOf(DEV_LABEL + 9, false) + 6 + 4 * widthOf(DEV_DIGIT, false) + 6 + widthOf(DEV_SAMV + p.samv_idx, false);
-        int x0 = 118 - total / 2;
+        int x0 = 119 - total / 2;
         w += drawId(cv, x0, 266, DEV_LABEL + 9, false, S6_BLACK) + 6;
         int dg[4] = {sy / 1000 % 10, sy / 100 % 10, sy / 10 % 10, sy % 10};
         for (int i = 0; i < 4; ++i) w += drawId(cv, x0 + w, 266, DEV_DIGIT + dg[i], false, S6_BLACK);
@@ -1096,7 +1098,7 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
     }
 
     // Daylight bar (sunrise -> sunset) with Green Abhijit and Red Rahu Kaal segments
-    const int bx = 24, bw = 188, by = 302;
+    const int bx = 24, bw = 190, by = 302;
     float span = p.sunset_hr - p.sunrise_hr;
     if (span < 1) span = 12;
     cv.fillRoundRect(bx, by, bw, 10, 5, S6_YELLOW);
@@ -1116,15 +1118,17 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
     cv.drawString(p.sunrise_str, 48, 333);
 
     cv.setTextDatum(middle_right);
-    cv.drawString(p.sunset_str, 196, 333);
-    GfxWidgets::drawSunsetIcon(cv, 210, 332, S6_BLUE);
+    cv.drawString(p.sunset_str, 198, 333);
+    GfxWidgets::drawSunsetIcon(cv, 212, 332, S6_BLUE);
 
-    // ---------------- RIGHT 4 LIMB CARDS (x=232..564, zero English hints) ----------------
-    const int rx = 232, rw = 332;
+    // ---------------- RIGHT 4 LIMB CARDS (x=236..588 full; rows 2-3 hug notch at x=570) ----------------
+    const int rx = 236, rwFull = 352, rwNotch = 334;
     for (int i = 0; i < 4; ++i) {
         int y = 44 + i * 52;
+        bool hugsNotch = (y + 46 > 158 && y < 230); // rows 2 & 3
+        int rowW = hugsNotch ? rwNotch : rwFull;
         uint16_t accent = (i == 0) ? S6_BLUE : (i == 1) ? S6_RED : (i == 2) ? S6_GREEN : S6_BLACK;
-        cv.drawRoundRect(rx, y, rw, 46, 6, S6_BLACK);
+        cv.drawRoundRect(rx, y, rowW, 46, 6, S6_BLACK);
         cv.fillRect(rx + 1, y + 4, 6, 38, accent);
 
         // Category icon
@@ -1142,55 +1146,55 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
 
             const char* end = (i == 0) ? p.tithi_end : (i == 1) ? p.nak_end : p.yoga_end;
             if (end[0] == 'F') {
-                drawId(cv, rx + rw - 8, y + 9, DEV_LABEL + 15, false, S6_BLUE, 2); // दिवसभर
+                drawId(cv, rx + rowW - 8, y + 9, DEV_LABEL + 15, false, S6_BLUE, 2); // दिवसभर
             } else if (end[0]) {
                 cv.setFont(&fonts::FreeSansBold9pt7b);
                 cv.setTextDatum(middle_right);
                 cv.setTextColor(S6_BLUE);
-                cv.drawString(end, rx + rw - 8, y + 23);
+                cv.drawString(end, rx + rowW - 8, y + 23);
                 int ew = cv.textWidth(end);
-                GfxWidgets::drawArrowIcon(cv, rx + rw - 18 - ew, y + 23, 2, S6_BLUE);
+                GfxWidgets::drawArrowIcon(cv, rx + rowW - 18 - ew, y + 23, 2, S6_BLUE);
             }
         } else {
-            // Row 3: Karana (SM) + Moon Rashi (SM) + Sun Rashi (SM)
+            // Row 3: Karana (SM) + Moon Rashi (SM) + Sun Rashi (SM) inside x=236..570
             drawId(cv, rx + 36 + lw + 6, y + 9, DEV_KARANA + p.karana_idx, false, S6_BLACK);
-            GfxWidgets::drawMoonPhase(cv, 378, y + 23, 7, p.moon_phase, false);
-            drawId(cv, 390, y + 9, DEV_RASHI + p.moon_rashi_idx, false, S6_BLUE);
-            cv.fillCircle(472, y + 23, 6, S6_YELLOW);
-            cv.drawCircle(472, y + 23, 6, S6_RED);
-            drawId(cv, 483, y + 9, DEV_RASHI + p.sun_rashi_idx, false, S6_RED);
+            GfxWidgets::drawMoonPhase(cv, 382, y + 23, 7, p.moon_phase, false);
+            drawId(cv, 394, y + 9, DEV_RASHI + p.moon_rashi_idx, false, S6_BLUE);
+            cv.fillCircle(476, y + 23, 6, S6_YELLOW);
+            cv.drawCircle(476, y + 23, 6, S6_RED);
+            drawId(cv, 487, y + 9, DEV_RASHI + p.sun_rashi_idx, false, S6_RED);
         }
     }
 
-    // ---------------- DUAL MUHURTA CARDS (y=252..300) ----------------
-    cv.drawRoundRect(rx, 252, 162, 48, 8, S6_GREEN);
-    cv.drawRoundRect(rx + 1, 253, 160, 46, 7, S6_GREEN);
+    // ---------------- DUAL MUHURTA CARDS (y=252..300, full width 236..588) ----------------
+    cv.drawRoundRect(rx, 252, 172, 48, 8, S6_GREEN);
+    cv.drawRoundRect(rx + 1, 253, 170, 46, 7, S6_GREEN);
     cv.fillCircle(rx + 14, 265, 5, S6_GREEN);
     drawId(cv, rx + 24, 251, DEV_LABEL + 7, false, S6_GREEN); // अभिजित
     cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_center);
     cv.setTextColor(S6_BLACK);
-    cv.drawString(p.abhijit_str, rx + 81, 286);
+    cv.drawString(p.abhijit_str, rx + 86, 286);
 
-    cv.drawRoundRect(402, 252, 162, 48, 8, S6_RED);
-    cv.drawRoundRect(403, 253, 160, 46, 7, S6_RED);
-    cv.fillCircle(416, 265, 5, S6_RED);
-    drawId(cv, 426, 251, DEV_LABEL + 8, false, S6_RED); // राहुकाल
+    cv.drawRoundRect(416, 252, 172, 48, 8, S6_RED);
+    cv.drawRoundRect(417, 253, 170, 46, 7, S6_RED);
+    cv.fillCircle(430, 265, 5, S6_RED);
+    drawId(cv, 440, 251, DEV_LABEL + 8, false, S6_RED); // राहुकाल
     cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_center);
     cv.setTextColor(S6_RED);
-    cv.drawString(p.rahu_str, 483, 286);
+    cv.drawString(p.rahu_str, 502, 286);
 
-    // ---------------- BOTTOM INFO BAR (y=306..354, pure Devanagari) ----------------
-    cv.fillRoundRect(rx, 306, rw, 48, 8, S6_YELLOW);
-    cv.drawRoundRect(rx, 306, rw, 48, 8, S6_BLACK);
+    // ---------------- BOTTOM INFO BAR (y=306..354, full width 236..588, pure Devanagari) ----------------
+    cv.fillRoundRect(rx, 306, rwFull, 48, 8, S6_YELLOW);
+    cv.drawRoundRect(rx, 306, rwFull, 48, 8, S6_BLACK);
     {
         int idDay  = state.panchang_day_offset ? (DEV_LABEL + 11) : (DEV_LABEL + 10); // उद्या / आज
         int idVara = DEV_VARA + p.vara_idx;
         int idMR   = DEV_RASHI + p.moon_rashi_idx;
         int idSR   = DEV_RASHI + p.sun_rashi_idx;
         int totalW = widthOf(idDay, false) + 14 + widthOf(idVara, false) + 28 + widthOf(idMR, false) + 28 + widthOf(idSR, false);
-        int x = rx + (rw - totalW) / 2;
+        int x = rx + (rwFull - totalW) / 2;
         x += drawId(cv, x, 316, idDay, false, S6_BLACK);
         cv.fillCircle(x + 7, 330, 2, S6_BLACK);
         x += 14;

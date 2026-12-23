@@ -595,16 +595,16 @@ static void iconSpeaker(M5Canvas& cv, int cx, int cy, bool plus, uint16_t c) {
 }
 
 void drawTopButtonHints(M5Canvas& cv, bool volMode) {
-    // Two crisp white pills inside the black top bar aligned straight under G9 (458) & G10 (544)
+    // Cohesive flush top-bezel notches aligned straight under G9 (458) & G10 (544).
+    // Flat at y=0 (extending down from the top bezel), rounded bottom corners at y=30.
     for (int i = 0; i < 2; ++i) {
         int cx = TOP_BTN_X[i];
         bool isRight = (i == 1);
-        cv.fillRoundRect(cx - 16, 8, 32, 25, 6, S6_WHITE);
-        cv.fillTriangle(cx - 6, 8, cx + 6, 8, cx, 1, S6_WHITE);
+        cv.fillRoundRect(cx - 17, -8, 34, 38, 8, S6_WHITE);
         if (volMode) {
-            iconSpeaker(cv, cx, 20, isRight, S6_BLACK);
+            iconSpeaker(cv, cx, 15, isRight, S6_BLACK);
         } else {
-            iconChevron(cv, cx, 20, isRight, S6_BLUE);
+            iconChevron(cv, cx, 15, isRight, S6_BLUE);
         }
     }
 }
@@ -612,40 +612,39 @@ void drawTopButtonHints(M5Canvas& cv, bool volMode) {
 void drawRightButtonHint(M5Canvas& cv, const char* hint) {
     auto has = [&](const char* k) { return hint && strstr(hint, k) != nullptr; };
 
-    // Yellow vertical edge tab aligned with standalone right-edge Button C (G1, y=194)
-    const int tx = 569, ty = 156, tw = 24, th = 76;
-    cv.fillRoundRect(tx, ty, tw, th, 6, S6_YELLOW);
-    cv.drawRoundRect(tx, ty, tw, th, 6, S6_BLACK);
-    cv.fillTriangle(593, 188, 593, 200, 599, 194, S6_BLACK);
+    // Sleek 22x64 black phone-style side notch merged flush into the right bezel (x=578..600, y=162..226),
+    // centered on physical Button C (G1, y=194). A 2px white cutout halo keeps any full-width border crisp.
+    cv.fillRoundRect(576, 160, 36, 68, 13, S6_WHITE);
+    cv.fillRoundRect(578, 162, 34, 64, 11, S6_BLACK);
 
-    const int cx = tx + tw / 2; // 581
-    const int uy = 176;
-    if (has("Stop"))          iconStop(cv, cx, uy, S6_BLACK);
-    else if (has("Play"))     iconPlay(cv, cx, uy, S6_BLACK);
+    const int cx = 589;
+    const int uy = 179;
+    if (has("Stop"))          iconStop(cv, cx, uy, S6_YELLOW);
+    else if (has("Play"))     iconPlay(cv, cx, uy, S6_YELLOW);
     else if (has("Tomorrow")) {
         cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_center);
-        cv.setTextColor(S6_BLACK);
+        cv.setTextColor(S6_YELLOW);
         cv.drawString("+1", cx, uy);
     }
-    else if (has("Today"))    iconSunMini(cv, cx, uy, S6_BLACK);
-    else if (has("BLE"))      iconBluetooth(cv, cx, uy, S6_BLUE);
-    else if (has("Next"))     iconSkip(cv, cx, uy, S6_BLACK);
-    else                      iconRefresh(cv, cx, uy, S6_BLACK);
+    else if (has("Today"))    iconSunMini(cv, cx, uy, S6_YELLOW);
+    else if (has("BLE"))      iconBluetooth(cv, cx, uy, S6_YELLOW);
+    else if (has("Next"))     iconSkip(cv, cx, uy, S6_YELLOW);
+    else                      iconRefresh(cv, cx, uy, S6_YELLOW);
 
-    // Thin divider separating single-click action (top) from hold-for-setup gear (bottom)
-    cv.drawFastHLine(573, 196, 16, S6_BLACK);
-    drawGearIcon(cv, cx, 212, S6_BLUE, S6_YELLOW);
-    cv.fillRect(574, 224, 14, 2, S6_BLUE);
+    // Subtle divider + white hold-for-setup gear in lower half of notch
+    cv.drawFastHLine(582, 195, 14, S6_BLUE);
+    drawGearIcon(cv, cx, 211, S6_WHITE, S6_BLACK);
 }
 
 void drawAppDock(M5Canvas& cv, AppView active, const char* actionHint) {
+    // Full-width bottom dock with all 9 app icons dead-center across 600px
     const int yTop = SCREEN_H - 34;
-    cv.drawFastHLine(12, yTop, 552, S6_BLACK);
+    cv.drawFastHLine(12, yTop, SCREEN_W - 24, S6_BLACK);
 
     const int count = (int)AppView::COUNT;
-    const int spacing = 38;
-    const int startX = (564 - (count - 1) * spacing) / 2; // 130
+    const int spacing = 42;
+    const int startX = (SCREEN_W - (count - 1) * spacing) / 2; // 132..468, centered at 300
     const int iconY  = yTop + 17;
 
     for (int i = 0; i < count; ++i) {

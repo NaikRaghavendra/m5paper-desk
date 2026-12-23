@@ -550,17 +550,17 @@ def build_gita_pack(gita_json_path=None):
     min_mini_sz = 99
     min_full_sz = 99
     for ch, vs, deva, iast, meaning in verses:
-        # Full Gita view: 524px wide, 120px max tall
+        # Full Gita view: 532px wide, 120px max tall (centered in full-width 572px frame)
         fw, fh, f_rle, fsz, _, f_scaled = render_devanagari_fit(
-            deva, font_path, (26, 24, 22, 20, 18, 16, 14), 524, 120
+            deva, font_path, (26, 24, 22, 20, 18, 16, 14), 532, 120
         )
         if f_scaled:
             scaled_full += 1
         min_full_sz = min(min_full_sz, fsz)
 
-        # Home Screen Gita card: COMPLETE Sanskrit verse (NO truncation!), 298px wide, 78px max tall
+        # Home Screen Gita card: COMPLETE Sanskrit verse (NO truncation!), 316px wide, 78px max tall
         mw, mh, m_rle, msz, _, m_scaled = render_devanagari_fit(
-            deva, font_path, (22, 20, 18, 17, 16, 15, 14, 13, 12), 298, 78
+            deva, font_path, (22, 20, 18, 17, 16, 15, 14, 13, 12), 316, 78
         )
         if m_scaled:
             scaled_mini += 1
