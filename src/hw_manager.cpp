@@ -14,7 +14,7 @@ bool HwManager::begin() {
     M5.begin(cfg);
 
     // Landscape 600x400 orientation for M5Paper Color C151
-    M5.Display.setRotation(1);
+    M5.Display.setRotation(3);
     M5.Display.setEpdMode(epd_mode_t::epd_quality);
 
     // Initialize M5PM1 Power Management IC on internal I2C

@@ -1,7 +1,7 @@
 #include "display_guard.h"
 
 bool DisplayGuard::begin() {
-    M5.Display.setRotation(1); // 600x400 Landscape
+    M5.Display.setRotation(3); // 600x400 Landscape
     M5.Display.setEpdMode(epd_mode_t::epd_quality);
 
     // Allocate 600x400 16-bit sprite in 8MB Octal PSRAM (~480 KB)

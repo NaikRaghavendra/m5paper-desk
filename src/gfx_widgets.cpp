@@ -461,17 +461,114 @@ static void drawMiniAppIcon(M5Canvas& cv, AppView v, int cx, int cy, uint16_t co
     }
 }
 
+// ---------------------------------------------------------------------------
+// Physical button indicators. The three side buttons sit on the device edge that
+// is at the BOTTOM of the screen in landscape (rotation 3): two close together on
+// the left, one on the right. Each hint is a small tab right above its button with
+// a tick pointing down at it - icons only, no letters.
+// ---------------------------------------------------------------------------
+static const int BTN_X[3] = {46, 125, 553};   // left, middle, right button centres (px)
+
+static void tabFrame(M5Canvas& cv, int cx, uint16_t fill) {
+    const int w = 34, h = 24, y = SCREEN_H - 36;
+    cv.fillRoundRect(cx - w / 2, y, w, h, 6, fill);
+    cv.drawRoundRect(cx - w / 2, y, w, h, 6, S6_BLACK);
+    // tick pointing down at the physical button below the screen edge
+    cv.fillTriangle(cx - 6, SCREEN_H - 10, cx + 6, SCREEN_H - 10, cx, SCREEN_H - 4, S6_BLACK);
+}
+
+static void iconRefresh(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    GfxWidgets::drawThickArc(cv, cx, cy, 8, 6, -60, 280, c);
+    cv.fillTriangle(cx + 2, cy - 11, cx + 2, cy - 3, cx + 9, cy - 7, c);
+}
+static void iconChevron(M5Canvas& cv, int cx, int cy, bool right, uint16_t c) {
+    int d = right ? 1 : -1;
+    for (int t = 0; t < 3; t++) {
+        cv.drawLine(cx - 4 * d + t * d * 0, cy - 8 + 0, cx + 4 * d, cy, c);
+    }
+    cv.fillTriangle(cx - 5 * d, cy - 8, cx - 5 * d, cy + 8, cx + 6 * d, cy, c);
+}
+static void iconSkip(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    cv.fillTriangle(cx - 7, cy - 7, cx - 7, cy + 7, cx + 4, cy, c);
+    cv.fillRect(cx + 6, cy - 7, 3, 15, c);
+}
+static void iconPlay(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    cv.fillTriangle(cx - 5, cy - 8, cx - 5, cy + 8, cx + 8, cy, c);
+}
+static void iconStop(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    cv.fillRect(cx - 7, cy - 7, 14, 14, c);
+}
+static void iconSun(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    cv.fillCircle(cx, cy, 5, c);
+    for (int i = 0; i < 8; i++) {
+        float a = i * 0.7854f;
+        cv.drawLine(cx + (int)(8 * cosf(a)), cy + (int)(8 * sinf(a)),
+                    cx + (int)(11 * cosf(a)), cy + (int)(11 * sinf(a)), c);
+    }
+}
+static void iconBluetooth(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    for (int t = 0; t < 2; t++) {
+        cv.drawLine(cx + t, cy - 9, cx + t, cy + 9, c);
+        cv.drawLine(cx - 6, cy - 5 + t, cx + 6, cy + 5 + t, c);
+        cv.drawLine(cx - 6, cy + 5 + t, cx + 6, cy - 5 + t, c);
+        cv.drawLine(cx, cy - 9 + t, cx + 6, cy - 5 + t, c);
+        cv.drawLine(cx, cy + 9 + t, cx + 6, cy + 5 + t, c);
+    }
+}
+static void iconSpeaker(M5Canvas& cv, int cx, int cy, bool plus, uint16_t c) {
+    cv.fillRect(cx - 9, cy - 3, 5, 7, c);
+    cv.fillTriangle(cx - 4, cy - 3, cx - 4, cy + 3, cx + 1, cy + 7, c);
+    cv.fillTriangle(cx - 4, cy - 3, cx + 1, cy - 7, cx + 1, cy + 7, c);
+    cv.drawFastHLine(cx + 4, cy, 6, c);
+    if (plus) cv.drawFastVLine(cx + 7, cy - 3, 7, c);
+}
+static void iconGear(M5Canvas& cv, int cx, int cy, uint16_t c) {
+    cv.fillCircle(cx, cy, 6, c);
+    for (int i = 0; i < 8; i++) {
+        float a = i * 0.7854f;
+        cv.fillCircle(cx + (int)(8 * cosf(a)), cy + (int)(8 * sinf(a)), 2, c);
+    }
+    cv.fillCircle(cx, cy, 2, S6_WHITE);
+}
+
+void drawButtonHints(M5Canvas& cv, const char* hint) {
+    const int cy = SCREEN_H - 24;
+    auto has = [&](const char* k) { return strstr(hint, k) != nullptr; };
+    const bool vol = has("Vol");
+
+    // Left button: previous app (or volume down while radio plays)
+    tabFrame(cv, BTN_X[0], S6_WHITE);
+    if (vol) iconSpeaker(cv, BTN_X[0], cy, false, S6_BLACK);
+    else     iconChevron(cv, BTN_X[0], cy, false, S6_BLUE);
+
+    // Middle button: context action
+    tabFrame(cv, BTN_X[1], S6_YELLOW);
+    if (has("Stop"))                         iconStop(cv, BTN_X[1], cy, S6_BLACK);
+    else if (has("Play"))                    iconPlay(cv, BTN_X[1], cy, S6_BLACK);
+    else if (has("Tomorrow")) { cv.setFont(&fonts::FreeSansBold9pt7b); cv.setTextDatum(middle_center);
+                                cv.setTextColor(S6_BLACK); cv.drawString("+1", BTN_X[1], cy); }
+    else if (has("Today"))                   iconSun(cv, BTN_X[1], cy, S6_BLACK);
+    else if (has("BLE"))                     iconBluetooth(cv, BTN_X[1], cy, S6_BLUE);
+    else if (has("Next"))                    iconSkip(cv, BTN_X[1], cy, S6_BLACK);
+    else                                     iconRefresh(cv, BTN_X[1], cy, S6_BLACK);
+    // small gear = press-and-hold opens setup
+    iconGear(cv, BTN_X[1] + 36, cy, S6_BLUE);
+    cv.drawFastHLine(BTN_X[1] + 28, cy + 12, 16, S6_BLUE);
+
+    // Right button: next app (or volume up)
+    tabFrame(cv, BTN_X[2], S6_WHITE);
+    if (vol) iconSpeaker(cv, BTN_X[2], cy, true, S6_BLACK);
+    else     iconChevron(cv, BTN_X[2], cy, true, S6_BLUE);
+}
+
 void drawAppDock(M5Canvas& cv, AppView active, const char* centerHint) {
     const int yTop = SCREEN_H - 34;
     cv.drawFastHLine(12, yTop, SCREEN_W - 24, S6_BLACK);
 
-    cv.fillTriangle(16, yTop + 17, 26, yTop + 11, 26, yTop + 23, S6_BLUE);
-    cv.fillTriangle(SCREEN_W - 16, yTop + 17, SCREEN_W - 26, yTop + 11, SCREEN_W - 26, yTop + 23, S6_BLUE);
-
     const int count = (int)AppView::COUNT;
     const int spacing = 32;
     const int totalW = (count - 1) * spacing;
-    const int startX = (SCREEN_W - totalW) / 2 + 10;
+    const int startX = 214;  // leaves room for the left button hints (ends ~x=172)
     const int iconY  = yTop + 17;
 
     for (int i = 0; i < count; ++i) {
@@ -485,17 +582,7 @@ void drawAppDock(M5Canvas& cv, AppView active, const char* centerHint) {
         }
     }
 
-    if (centerHint && strlen(centerHint) > 0) {
-        cv.setFont(&fonts::FreeSansBold9pt7b);
-        cv.setTextDatum(middle_left);
-        cv.setTextColor(S6_BLACK);
-        cv.drawString(centerHint, 34, iconY);
-    }
-
-    cv.setFont(&fonts::FreeSansBold9pt7b);
-    cv.setTextDatum(middle_right);
-    cv.setTextColor(S6_BLUE);
-    cv.drawString("Hold B", SCREEN_W - 34, iconY);
+    drawButtonHints(cv, centerHint ? centerHint : "");
 }
 
 // ============================================================================

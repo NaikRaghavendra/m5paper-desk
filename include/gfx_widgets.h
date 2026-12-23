@@ -49,6 +49,7 @@ void drawTempString(M5Canvas& cv, int x, int y, float tempC, bool showDecimal,
 void drawArticleBadge(M5Canvas& cv, int x, int y, const char* article);
 
 // Bottom navigation dock with crisp miniature vector icons for all 8 apps
+void drawButtonHints(M5Canvas& cv, const char* hint);
 void drawAppDock(M5Canvas& cv, AppView active, const char* centerIconHint);
 
 // Render 1-bit MSB-first monochrome bitmap (used for HarfBuzz-shaped Devanagari Gita verses)
