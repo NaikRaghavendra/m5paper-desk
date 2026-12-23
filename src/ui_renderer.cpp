@@ -142,7 +142,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextColor(S6_BLACK);
         cv.drawString(hm, 114, 88);
         if (ap[0]) {
-            cv.setFont(&fonts::DejaVu12);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextColor(S6_BLUE);
             cv.drawString(ap, 116, 114);
         }
@@ -216,7 +216,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         uint8_t cityIdx = (s == 0) ? cfg.active_city_1 : cfg.active_city_2;
         const char* cityName = (cityIdx < cfg.city_count) ? cfg.cities[cityIdx].name : "City";
 
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_left);
         cv.setTextColor(S6_WHITE);
         cv.drawString(cityName, cx + 8, cy + 12);
@@ -230,7 +230,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
             // Compact Hi/Lo + Raindrop %
             char tStr[16];
             snprintf(tStr, sizeof(tStr), "%.0f/%.0f", cw.temp_max, cw.temp_min);
-            cv.setFont(&fonts::DejaVu12);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextDatum(middle_left);
             cv.setTextColor(S6_RED);
             cv.drawString(tStr, cx + 68, cy + 78);
@@ -242,7 +242,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         } else {
             // Offline / not synced yet — clean visual placeholder
             GfxWidgets::drawWeatherIcon(cv, cx + 34, cy + 58, 36, 2);
-            cv.setFont(&fonts::DejaVu12);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextDatum(middle_left);
             cv.setTextColor(S6_BLACK);
             cv.drawString(state.wifi_configured ? "Offline" : "No Wi-Fi", cx + 68, cy + 56);
@@ -266,7 +266,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextColor(S6_BLACK);
         cv.drawString(gw.word, rx + 78, wy + 23);
 
-        cv.setFont(&fonts::FreeSans9pt7b);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         GfxWidgets::drawWrappedText(cv, rx + 10, wy + 44, rw - 18, 2, 18, String(gw.english), S6_BLUE);
     }
 
@@ -277,7 +277,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
 
     if (cfg.dash_footer == DashboardFooterMode::NEWS_HEADLINE && news.count > 0) {
         cv.fillRoundRect(rx + 8, gy + 8, 56, 20, 4, S6_RED);
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_WHITE);
         cv.drawString(news.items[0].region, rx + 36, gy + 18);
@@ -286,12 +286,12 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextColor(S6_BLUE);
         cv.drawString(news.items[0].source, rx + 72, gy + 18);
 
-        cv.setFont(&fonts::FreeSans9pt7b);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         GfxWidgets::drawWrappedText(cv, rx + 10, gy + 34, rw - 20, 3, 20, String(news.items[0].title), S6_BLACK);
     } else if (cfg.dash_footer == DashboardFooterMode::PANCHANG_SUMMARY) {
         PanchangInfo pi = Panchang::compute(nowTm, cfg.cities[cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0], 0);
         using namespace PanchangDev;
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_left);
         cv.setTextColor(S6_RED);
         drawId(cv, rx + 10, gy + 4, DEV_LABEL + 2, false, S6_RED);
@@ -309,7 +309,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
             char ref[16];
             snprintf(ref, sizeof(ref), "BG %u.%u", gv.chapter, gv.verse);
             cv.fillRoundRect(rx + 8, gy + 7, 64, 20, 5, S6_RED);
-            cv.setFont(&fonts::DejaVu12);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextDatum(middle_center);
             cv.setTextColor(S6_WHITE);
             cv.drawString(ref, rx + 40, gy + 17);
@@ -318,7 +318,7 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
             GfxWidgets::drawMonoBitmap(cv, rx + 8, gy + 30, gv.mini_w, gv.mini_h, gv.mini_bitmap, S6_BLACK);
 
             // Concise English essence
-            cv.setFont(&fonts::DejaVu12);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             GfxWidgets::drawWrappedText(cv, rx + 8, gy + 70, rw - 16, 2, 15, gv.meaning, S6_BLUE);
             gv.clear();
         }
@@ -362,7 +362,7 @@ void UiRenderer::renderCalendar(M5Canvas& cv, const DeviceConfig& cfg,
 
     for (int c = 0; c < 7; ++c) {
         cv.fillRect(gx + c * cellW, gy, cellW - 2, 24, (c >= 5) ? S6_RED : S6_BLACK);
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_WHITE);
         cv.drawString(colNames[c], gx + c * cellW + cellW / 2 - 1, gy + 12);
@@ -422,7 +422,7 @@ void UiRenderer::renderCalendar(M5Canvas& cv, const DeviceConfig& cfg,
     cv.drawString(statBuf, bx + bw / 2, 281);
 
     // Mini legend row: Year / Month / Day %
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_left);
     cv.fillCircle(bx + 8,  316, 5, S6_BLUE);
     snprintf(statBuf, sizeof(statBuf), "Yr %.1f%%", yearPct);
@@ -480,7 +480,7 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextColor(S6_WHITE);
         cv.drawString(cname, x + 12, y + 18);
 
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_right);
         cv.setTextColor(S6_YELLOW);
         cv.drawString(cc, x + cardW - 12, y + 18);
@@ -528,7 +528,7 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
             int subW = (cardW - 16) / 4;
             for (int k = 0; k < 4; ++k) {
                 int sx = x + 8 + k * subW + subW / 2;
-                cv.setFont(&fonts::DejaVu12);
+                cv.setFont(&fonts::FreeSansBold9pt7b);
                 cv.setTextDatum(middle_center);
                 cv.setTextColor(S6_BLUE);
                 cv.drawString(slotHours[k], sx, y + 182);
@@ -546,7 +546,7 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
             cv.setTextDatum(middle_center);
             cv.setTextColor(S6_RED);
             cv.drawString("No Forecast Yet", x + cardW / 2, y + 176);
-            cv.setFont(&fonts::DejaVu12);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextColor(S6_BLACK);
             cv.drawString("Press B to Sync or Hold B for Setup", x + cardW / 2, y + 204);
         }
@@ -576,14 +576,14 @@ void UiRenderer::renderWeather(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextColor(S6_BLUE);
         cv.drawString(sbuf, 332, iy + 27);
     } else {
-        cv.setFont(&fonts::FreeSans9pt7b);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.drawString("SHT40 offline", 160, iy + 27);
     }
 
     if (strlen(weather.updated_str) > 0) {
         char ub[24];
         snprintf(ub, sizeof(ub), "Sync %s", weather.updated_str);
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_right);
         cv.setTextColor(S6_BLACK);
         cv.drawString(ub, SCREEN_W - 26, iy + 27);
@@ -613,7 +613,7 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
     char pbuf[32];
     snprintf(pbuf, sizeof(pbuf), "%u / %u  %s", page + 1, totalPages,
              strlen(news.updated_str) ? news.updated_str : "Offline");
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_right);
     cv.setTextColor(S6_BLUE);
     cv.drawString(pbuf, SCREEN_W - 16, 52);
@@ -624,7 +624,7 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_BLACK);
         cv.drawString("No Cached News Headlines", SCREEN_W / 2, 185);
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextColor(S6_BLUE);
         cv.drawString("Connect Wi-Fi (Hold B) to fetch India & Germany RSS feeds", SCREEN_W / 2, 218);
     } else {
@@ -642,7 +642,7 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
 
             cv.fillRoundRect(16, y + 4, 42, 22, 5, bg);
             cv.drawRoundRect(16, y + 4, 42, 22, 5, S6_BLACK);
-            cv.setFont(&fonts::DejaVu12);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             cv.setTextDatum(middle_center);
             cv.setTextColor(fg);
             cv.drawString(item.region, 37, y + 15);
@@ -653,7 +653,7 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
             cv.drawString(item.source, 66, y + 15);
 
             // Headline (max 2 clean lines)
-            cv.setFont(&fonts::FreeSans9pt7b);
+            cv.setFont(&fonts::FreeSansBold9pt7b);
             GfxWidgets::drawWrappedText(cv, 66, y + 27, SCREEN_W - 84, 2, 19, String(item.title), S6_BLACK);
 
             y += 71;
@@ -692,7 +692,7 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
     if (ok) {
         char idxBuf[20];
         snprintf(idxBuf, sizeof(idxBuf), "#%u / %u", gw.index + 1, gw.total);
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_right);
         cv.setTextColor(S6_BLACK);
         cv.drawString(idxBuf, SCREEN_W - 20, 57);
@@ -723,7 +723,7 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setFont(&fonts::FreeSansBold9pt7b);
         GfxWidgets::drawWrappedText(cv, 40, 250, SCREEN_W - 76, 2, 22, String(gw.example_de), S6_BLACK);
 
-        cv.setFont(&fonts::FreeSans9pt7b);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         GfxWidgets::drawWrappedText(cv, 40, 298, SCREEN_W - 76, 2, 20, String(gw.example_en), S6_RED);
     } else {
         cv.setFont(&fonts::FreeSansBold12pt7b);
@@ -771,7 +771,7 @@ void UiRenderer::renderGita(M5Canvas& cv, const DeviceConfig& cfg,
         GfxWidgets::drawLotusDivider(cv, SCREEN_W / 2, divY, SCREEN_W - 96);
 
         // English Meaning
-        cv.setFont(&fonts::FreeSans9pt7b);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         GfxWidgets::drawWrappedText(cv, 32, divY + 16, SCREEN_W - 64, 5, 22, gv.meaning, S6_BLUE);
 
         gv.clear();
@@ -798,7 +798,7 @@ void UiRenderer::renderPhoto(M5Canvas& cv, const DeviceConfig& cfg,
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_BLUE);
         cv.drawString("PHOTO FRAME", SCREEN_W / 2, 145);
-        cv.setFont(&fonts::FreeSans9pt7b);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextColor(S6_BLACK);
         cv.drawString("Send photos via Bluetooth (BLE), Web Portal, or SD", SCREEN_W / 2, 190);
         GfxWidgets::drawAppDock(cv, AppView::PHOTO, "B: BLE Photo");
@@ -831,7 +831,7 @@ void UiRenderer::renderPhoto(M5Canvas& cv, const DeviceConfig& cfg,
     snprintf(tag, sizeof(tag), "%u/%u", (unsigned)(idx + 1), (unsigned)photos.size());
     cv.fillRoundRect(SCREEN_W - 58, SCREEN_H - 26, 50, 20, 6, S6_WHITE);
     cv.drawRoundRect(SCREEN_W - 58, SCREEN_H - 26, 50, 20, 6, S6_BLACK);
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_center);
     cv.setTextColor(S6_BLACK);
     cv.drawString(tag, SCREEN_W - 33, SCREEN_H - 16);
@@ -880,7 +880,7 @@ void UiRenderer::renderRadio(M5Canvas& cv, const DeviceConfig& cfg,
 
         // Region pill
         cv.fillRoundRect(262, y + 11, 46, 22, 5, active ? S6_BLUE : S6_BLACK);
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_WHITE);
         cv.drawString(cfg.radio_stations[i].region, 285, y + 22);
@@ -951,7 +951,7 @@ void UiRenderer::renderConfigPortalOverlay(M5Canvas& cv, const RuntimeState& sta
         cv.setTextColor(S6_BLACK);
         cv.drawString(state.portal_url, 430, 148);
 
-        cv.setFont(&fonts::FreeSans9pt7b);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(top_left);
         cv.setTextColor(S6_BLUE);
         cv.drawString("Also: http://m5desk.local", 292, 186);
@@ -961,7 +961,7 @@ void UiRenderer::renderConfigPortalOverlay(M5Canvas& cv, const RuntimeState& sta
         cv.drawString("- Upload Spectra 6 Photos", 292, 270);
     }
 
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_center);
     cv.setTextColor(S6_RED);
     cv.drawString("Press any button to exit Setup Mode (auto-exits after 10 min idle)",
@@ -998,7 +998,7 @@ void UiRenderer::renderBlePhotoOverlay(M5Canvas& cv, const RuntimeState& state) 
     cv.setTextDatum(middle_center);
     cv.drawString(state.ble_device_name, 406, 143);
 
-    cv.setFont(&fonts::FreeSans9pt7b);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(top_left);
     cv.setTextColor(S6_BLUE);
     cv.drawString("1. Open web/ble_photo_uploader.html", 248, 186);
@@ -1009,7 +1009,7 @@ void UiRenderer::renderBlePhotoOverlay(M5Canvas& cv, const RuntimeState& state) 
     cv.setTextColor(S6_BLACK);
     cv.drawString(state.ble_status, 248, 286);
 
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_center);
     cv.setTextColor(S6_RED);
     cv.drawString("Press any button to return to Photo Frame", SCREEN_W / 2, SCREEN_H - 18);
@@ -1029,7 +1029,7 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
     // Left card
     cv.fillRoundRect(14, 46, 216, 26, 6, S6_RED);
     drawId(cv, 24, 46, DEV_LABEL + 0, false, S6_WHITE);
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_right);
     cv.setTextColor(S6_WHITE);
     snprintf(buf, sizeof(buf), "%s (%s)", p.city_name, p.city_cc);
@@ -1066,7 +1066,7 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
     cv.fillRect(a0, by - 4, max(2, a1 - a0), 8, S6_GREEN);
     cv.fillRect(r0, by - 4, max(2, r1 - r0), 8, S6_RED);
     cv.drawRect(bx, by - 4, bw, 8, S6_BLACK);
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextColor(S6_BLACK);
     cv.setTextDatum(middle_left);
     cv.drawString(p.sunrise_str, bx, by + 14);
@@ -1086,7 +1086,7 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
         cv.drawRoundRect(242, y, 344, 46, 6, S6_BLACK);
         cv.fillRect(243, y + 6, 5, 34, rows[i].col);
         drawId(cv, 258, y + 3, rows[i].id, true, S6_BLACK);
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_right);
         cv.setTextColor(rows[i].col == S6_GREEN ? S6_BLACK : rows[i].col);
         cv.drawString(rows[i].hint, 576, y + 13);
@@ -1101,7 +1101,7 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
     cv.drawRoundRect(418, 254, 168, 44, 6, S6_BLACK);
     drawId(cv, 252, 256, DEV_LABEL + 7, false, S6_GREEN);
     drawId(cv, 428, 256, DEV_LABEL + 8, false, S6_RED);
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_left);
     cv.setTextColor(S6_BLACK);
     cv.drawString(p.abhijit_str, 252, 288);

@@ -104,7 +104,7 @@ void drawConcentricYearRings(M5Canvas& cv, int cx, int cy, int outerR,
 
     char dayBuf[16];
     snprintf(dayBuf, sizeof(dayBuf), "%d/%d", doy, diy);
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextColor(S6_BLUE);
     cv.drawString(dayBuf, cx, cy + 13);
 }
@@ -486,13 +486,13 @@ void drawAppDock(M5Canvas& cv, AppView active, const char* centerHint) {
     }
 
     if (centerHint && strlen(centerHint) > 0) {
-        cv.setFont(&fonts::DejaVu12);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_left);
         cv.setTextColor(S6_BLACK);
         cv.drawString(centerHint, 34, iconY);
     }
 
-    cv.setFont(&fonts::DejaVu12);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_right);
     cv.setTextColor(S6_BLUE);
     cv.drawString("Hold B", SCREEN_W - 34, iconY);
@@ -549,48 +549,84 @@ void drawQrCode(M5Canvas& cv, int x, int y, int boxSize, const char* payload) {
 // ============================================================================
 // Word-Wrapped Text Helper
 // ============================================================================
+// Greedy word wrap into lines for the font currently set on `cv`.
+static int wrapLines(M5Canvas& cv, const String& text, int maxW, String* out, int cap) {
+    int n = 0;
+    String word, line;
+    const int len = text.length();
+    for (int i = 0; i <= len; ++i) {
+        char ch = (i < len) ? text[i] : ' ';
+        bool brk = (ch == ' ' || ch == '\n' || ch == '\t');
+        if (!brk) { word += ch; continue; }
+        if (word.length() > 0) {
+            String trial = line.length() > 0 ? (line + " " + word) : word;
+            if (cv.textWidth(trial) <= maxW || line.length() == 0) line = trial;
+            else { if (n < cap) out[n] = line; n++; line = word; }
+            word = "";
+        }
+        if (ch == '\n' && line.length() > 0) { if (n < cap) out[n] = line; n++; line = ""; }
+    }
+    if (line.length() > 0) { if (n < cap) out[n] = line; n++; }
+    return n;
+}
+
+// Never cuts text mid-sentence: picks the largest bold font that fits the box
+// (maxLines * lineHeight tall); if the text is still too long it is shortened
+// to the last complete clause/sentence that fits (word-boundary "..." as last resort).
 int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
                     int lineHeight, const String& text, uint16_t color) {
-    cv.setTextColor(color);
-    cv.setTextDatum(top_left);
+    static const lgfx::IFont* const FONTS[2] = {&fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b};
+    const int boxH = maxLines * lineHeight;
+    String lines[12];
+    String core = text;      // text without trailing ellipsis
+    core.trim();
+    bool ell = false;        // true once we had to cut inside a clause
+    String work = core;
 
-    int curY = y;
-    int lineCount = 0;
-    String word, line;
-    int len = text.length();
-
-    auto flushLine = [&](const String& ln) {
-        if (lineCount >= maxLines) return;
-        cv.drawString(ln, x, curY);
-        curY += lineHeight;
-        lineCount++;
-    };
-
-    for (int i = 0; i <= len && lineCount < maxLines; ++i) {
-        char ch = (i < len) ? text[i] : ' ';
-        if (ch == ' ' || ch == '\n' || ch == '\t') {
-            if (word.length() > 0) {
-                String trial = line.length() > 0 ? (line + " " + word) : word;
-                if (cv.textWidth(trial) <= maxW || line.length() == 0) {
-                    line = trial;
-                } else {
-                    flushLine(line);
-                    line = word;
-                }
-                word = "";
+    for (int attempt = 0; attempt < 80; ++attempt) {
+        for (int fi = 0; fi < 2; ++fi) {
+            cv.setFont(FONTS[fi]);
+            const int fh = cv.fontHeight() + 2;
+            const int fit = boxH / fh;
+            if (fit < 1) continue;
+            int n = wrapLines(cv, work, maxW, lines, 12);
+            if (n <= fit && n <= 12) {
+                cv.setTextColor(color);
+                cv.setTextDatum(top_left);
+                int cy = y;
+                for (int i = 0; i < n; i++) { cv.drawString(lines[i], x, cy); cy += fh; }
+                return cy;
             }
-            if (ch == '\n' && line.length() > 0) {
-                flushLine(line);
-                line = "";
+        }
+        // Shorten: prefer last sentence/clause boundary, else drop the last word
+        int cut = -1;
+        if (!ell) {
+            for (int i = core.length() - 2; i > 8; --i) {
+                char c = core[i];
+                if (c == '.' || c == ';' || c == ':' || c == ',') { cut = i; break; }
             }
+        }
+        if (cut >= 0) {
+            core = core.substring(0, cut + 1);
+            core.trim();
+            char last = core[core.length() - 1];
+            if (last == ',' || last == ';' || last == ':') core.remove(core.length() - 1);
+            work = core;
+            if (!core.endsWith(".")) work += "...";
         } else {
-            word += ch;
+            ell = true;
+            int sp = core.lastIndexOf(' ');
+            if (sp < 8) break;
+            core = core.substring(0, sp);
+            core.trim();
+            work = core + "...";
         }
     }
-    if (line.length() > 0 && lineCount < maxLines) {
-        flushLine(line);
-    }
-    return curY;
+    cv.setFont(FONTS[1]);
+    cv.setTextColor(color);
+    cv.setTextDatum(top_left);
+    cv.drawString(work, x, y);
+    return y + lineHeight;
 }
 
 } // namespace GfxWidgets
