@@ -223,6 +223,7 @@ PanchangInfo compute(const struct tm& localDate, const CityConfig& primaryCity, 
     int yogaIdx  = constrain((int)floor(norm360(sunSid + moonSid) / (360.0 / 27.0)), 0, 26);
     int karNum   = constrain((int)floor(diff / 6.0), 0, 59);
 
+    int karIdx = (karNum == 0) ? 7 : (karNum == 57) ? 8 : (karNum == 58) ? 9 : (karNum == 59) ? 10 : (karNum - 1) % 7;
     const char* karName = "";
     if (karNum == 0)       karName = "Kimstughna";
     else if (karNum == 57) karName = "Shakuni";
@@ -270,6 +271,9 @@ PanchangInfo compute(const struct tm& localDate, const CityConfig& primaryCity, 
     double aStart = noon - aHalf;
     double aEnd   = noon + aHalf;
 
+    out.nak_idx = nakIdx; out.yoga_idx = yogaIdx; out.karana_idx = karIdx;
+    out.moon_rashi_idx = moonRashiIdx; out.sun_rashi_idx = sunRashiIdx;
+    out.masa_idx = masaIdx; out.vara_idx = wday; out.ritu_idx = rituIdx; out.samv_idx = samvIdx;
     out.shaka_year  = shaka;
     out.samvatsara  = SAMVATSARAS[samvIdx];
     out.masa_en     = MASAS[masaIdx];
@@ -297,6 +301,11 @@ PanchangInfo compute(const struct tm& localDate, const CityConfig& primaryCity, 
     else if (masaIdx == 5 && tithiIdx == 3)    out.vrata = "Ganesh Chaturthi";
     else                                       out.vrata = "";
 
+    {
+        static const char* const VN[10] = {"Ekadashi Vrat","Sankashti Chaturthi","Vinayaki Chaturthi","Pradosh Vrat","Guru Purnima","Purnima","Amavasya","Masik Shivaratri","Gudi Padwa","Ganesh Chaturthi"};
+        out.vrata_idx = 0;
+        for (int i = 0; i < 10; i++) if (strcmp(out.vrata, VN[i]) == 0) out.vrata_idx = i + 1;
+    }
     out.sunrise_hr    = (float)sunrise;
     out.sunset_hr     = (float)sunset;
     out.abhijit_start = (float)aStart;

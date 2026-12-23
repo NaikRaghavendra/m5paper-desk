@@ -423,6 +423,14 @@ def build_german_tsv():
     with open(out_path, "w", encoding="utf-8") as f:
         for art, word, pos, eng, ex_de, ex_en in GERMAN_WORDS:
             f.write(f"{art}\t{word}\t{pos}\t{eng}\t{ex_de}\t{ex_en}\n")
+        big = Path(__file__).resolve().parent / "german_big.tsv"
+        if big.exists():
+            curated = {w for _, w, *_ in GERMAN_WORDS}
+            n = 0
+            for line in big.read_text(encoding="utf-8").splitlines():
+                if line.split("\t")[1] not in curated:
+                    f.write(line + "\n"); n += 1
+            print(f"[OK] merged {n} words from german_big.tsv")
     print(f"[OK] Wrote {len(GERMAN_WORDS)} German words -> {out_path} ({out_path.stat().st_size} bytes)")
 
 
@@ -431,6 +439,9 @@ def build_gita_pack(gita_json_path=None):
     print(f"[INFO] Using Devanagari font: {font_path} (raqm={features.check('raqm')})")
 
     verses = []
+    default_full = Path(__file__).resolve().parent / "gita_full.json"
+    if not gita_json_path and default_full.exists():
+        gita_json_path = str(default_full)
     if gita_json_path:
         with open(gita_json_path, "r", encoding="utf-8") as f:
             raw = json.load(f)
@@ -448,7 +459,10 @@ def build_gita_pack(gita_json_path=None):
     records = []
     for ch, vs, deva, iast, meaning in verses:
         # Full Gita view: 536px wide, 118px max tall, bold 24px font
-        fw, fh, f_rle = render_devanagari_rle(deva, font_path, 24, 536, 118)
+        for fsz in (24, 22, 20, 18, 16):
+            fw, fh, f_rle = render_devanagari_rle(deva, font_path, fsz, 536, 118)
+            if len(deva.split("\n")) * fsz * 1.48 <= 118 or fsz == 16:
+                break
         # Compact Dashboard strip: first line only, 306px wide, 38px tall, 18px font
         first_line = deva.split("\n")[0].strip()
         mw, mh, m_rle = render_devanagari_rle(first_line, font_path, 18, 306, 38)

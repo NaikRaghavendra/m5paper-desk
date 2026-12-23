@@ -1,6 +1,7 @@
 #include "ui_renderer.h"
 #include "gfx_widgets.h"
 #include "panchang.h"
+#include "panchang_dev.h"
 
 #include <math.h>
 
@@ -85,9 +86,7 @@ void UiRenderer::drawTopStatusBar(M5Canvas& cv, const DeviceConfig& cfg,
     cv.setTextColor(S6_WHITE);
     cv.drawString(dateBuf, 38, 18);
     cv.drawFastVLine(128, 9, 18, S6_WHITE);
-    cv.setFont(&fonts::DejaVu12);
-    cv.setTextColor(S6_YELLOW);
-    cv.drawString(p.header_short, 137, 18);
+    PanchangDev::drawHeader(cv, 137, 4, p, false, S6_YELLOW);
 
     // Onboard SHT40 indoor climate (offline)
     if (state.sht.valid) {
@@ -291,22 +290,19 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
         GfxWidgets::drawWrappedText(cv, rx + 10, gy + 34, rw - 20, 3, 20, String(news.items[0].title), S6_BLACK);
     } else if (cfg.dash_footer == DashboardFooterMode::PANCHANG_SUMMARY) {
         PanchangInfo pi = Panchang::compute(nowTm, cfg.cities[cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0], 0);
+        using namespace PanchangDev;
         cv.setFont(&fonts::DejaVu12);
         cv.setTextDatum(middle_left);
         cv.setTextColor(S6_RED);
-        cv.drawString("Nakshatra", rx + 10, gy + 16);
-        cv.drawString("Yoga", rx + 10, gy + 40);
-        cv.drawString("Sunrise", rx + 10, gy + 64);
-        cv.drawString("Sunset", rx + 170, gy + 64);
+        drawId(cv, rx + 10, gy + 4, DEV_LABEL + 2, false, S6_RED);
+        drawId(cv, rx + 10, gy + 34, DEV_LABEL + 3, false, S6_RED);
+        drawId(cv, rx + 10, gy + 64, DEV_LABEL + 5, false, S6_RED);
+        drawId(cv, rx + 170, gy + 64, DEV_LABEL + 6, false, S6_RED);
+        drawId(cv, rx + 100, gy + 4, DEV_NAK + pi.nak_idx, false, S6_BLACK);
+        drawId(cv, rx + 100, gy + 34, DEV_YOGA + pi.yoga_idx, false, S6_BLACK);
         cv.setTextColor(S6_BLACK);
-        cv.drawString(pi.nakshatra, rx + 90, gy + 16);
-        cv.drawString(pi.yoga, rx + 90, gy + 40);
-        cv.drawString(pi.sunrise_str, rx + 90, gy + 64);
-        cv.drawString(pi.sunset_str, rx + 240, gy + 64);
-        if (pi.vrata[0]) {
-            cv.setTextColor(S6_BLUE);
-            cv.drawString(pi.vrata, rx + 10, gy + 88);
-        }
+        cv.drawString(pi.sunrise_str, rx + 100, gy + 78);
+        cv.drawString(pi.sunset_str, rx + 250, gy + 78);
     } else {
         GitaVerse gv;
         if (store.loadGitaVerse(hourSeed, state.gita_offset, gv)) {
@@ -1029,90 +1025,95 @@ void UiRenderer::renderPanchang(M5Canvas& cv, const DeviceConfig& cfg,
                                        state.panchang_day_offset);
     char buf[48];
 
+    using namespace PanchangDev;
     // Left card
-    cv.fillRoundRect(14, 46, 216, 24, 6, S6_RED);
-    snprintf(buf, sizeof(buf), "PANCHANG  %s (%s)", p.city_name, p.city_cc);
+    cv.fillRoundRect(14, 46, 216, 26, 6, S6_RED);
+    drawId(cv, 24, 46, DEV_LABEL + 0, false, S6_WHITE);
     cv.setFont(&fonts::DejaVu12);
-    cv.setTextDatum(middle_left);
+    cv.setTextDatum(middle_right);
     cv.setTextColor(S6_WHITE);
-    cv.drawString(buf, 22, 58);
-    cv.drawRoundRect(14, 70, 216, 280, 6, S6_BLACK);
-    GfxWidgets::drawMoonPhase(cv, 122, 118, 36, p.moon_phase, false);
-    cv.setTextDatum(middle_center);
-    cv.setFont(&fonts::FreeSansBold12pt7b);
-    cv.setTextColor(S6_BLACK);
-    cv.drawString(p.masa_en, 122, 176);
-    cv.setFont(&fonts::DejaVu12);
-    snprintf(buf, sizeof(buf), "%s %s", p.paksha, p.tithi_name);
-    cv.setTextColor(S6_RED);
-    cv.drawString(buf, 122, 200);
-    snprintf(buf, sizeof(buf), "Shaka %d  %s", p.shaka_year, p.samvatsara);
-    cv.setTextColor(S6_BLUE);
-    cv.drawString(buf, 122, 222);
-    cv.setTextColor(S6_BLACK);
-    cv.drawString(p.vrata[0] ? p.vrata : p.ritu, 122, 246);
+    snprintf(buf, sizeof(buf), "%s (%s)", p.city_name, p.city_cc);
+    cv.drawString(buf, 220, 59);
+    cv.drawRoundRect(14, 72, 216, 278, 6, S6_BLACK);
+    GfxWidgets::drawMoonPhase(cv, 122, 118, 34, p.moon_phase, false);
+    int hw = headerWidth(p, true);
+    drawHeader(cv, 122 - hw / 2, 160, p, true, S6_BLACK);
+    drawId(cv, 122, 204, idTithi(p), true, S6_RED, 1);
+    int vid = idVrata(p);
+    if (vid >= 0) drawId(cv, 122, 246, vid, true, S6_BLUE, 1);
+    else          drawId(cv, 122, 246, DEV_RITU + p.ritu_idx, true, S6_GREEN, 1);
+    // Shaka year + Samvatsara
+    {
+        int sy = p.shaka_year, w = 0;
+        int total = widthOf(DEV_LABEL + 9, false) + 6 + 4 * widthOf(DEV_DIGIT, false) + 6 + widthOf(DEV_SAMV + p.samv_idx, false);
+        int x0 = 122 - total / 2;
+        w += drawId(cv, x0, 250 + 38, DEV_LABEL + 9, false, S6_BLACK) + 6;
+        int dg[4] = {sy / 1000 % 10, sy / 100 % 10, sy / 10 % 10, sy % 10};
+        for (int i = 0; i < 4; i++) w += drawId(cv, x0 + w, 288, DEV_DIGIT + dg[i], false, S6_BLACK);
+        w += 6;
+        drawId(cv, x0 + w, 288, DEV_SAMV + p.samv_idx, false, S6_BLUE);
+    }
 
     // Daylight bar (sunrise -> sunset) with Abhijit (green) and Rahu Kaal (red)
-    const int bx = 28, bw = 188, by = 290;
+    const int bx = 28, bw = 188, by = 322;
     float span = p.sunset_hr - p.sunrise_hr;
     if (span < 1) span = 12;
-    cv.fillRect(bx, by, bw, 14, S6_YELLOW);
+    cv.fillRect(bx, by - 4, bw, 8, S6_YELLOW);
     int a0 = bx + (int)((p.abhijit_start - p.sunrise_hr) / span * bw);
     int a1 = bx + (int)((p.abhijit_end - p.sunrise_hr) / span * bw);
     int r0 = bx + (int)((p.rahu_start - p.sunrise_hr) / span * bw);
     int r1 = bx + (int)((p.rahu_end - p.sunrise_hr) / span * bw);
-    cv.fillRect(a0, by, max(2, a1 - a0), 14, S6_GREEN);
-    cv.fillRect(r0, by, max(2, r1 - r0), 14, S6_RED);
-    cv.drawRect(bx, by, bw, 14, S6_BLACK);
-    cv.setTextDatum(middle_left);
+    cv.fillRect(a0, by - 4, max(2, a1 - a0), 8, S6_GREEN);
+    cv.fillRect(r0, by - 4, max(2, r1 - r0), 8, S6_RED);
+    cv.drawRect(bx, by - 4, bw, 8, S6_BLACK);
+    cv.setFont(&fonts::DejaVu12);
     cv.setTextColor(S6_BLACK);
-    cv.drawString(p.sunrise_str, bx, by + 30);
+    cv.setTextDatum(middle_left);
+    cv.drawString(p.sunrise_str, bx, by + 14);
     cv.setTextDatum(middle_right);
-    cv.drawString(p.sunset_str, bx + bw, by + 30);
+    cv.drawString(p.sunset_str, bx + bw, by + 14);
 
-    // Right cards
-    struct Row { const char* label; const char* val; const char* end; uint16_t col; };
-    char tl[40]; snprintf(tl, sizeof(tl), "%s", p.tithi_name);
+    // Right cards (Devanagari values, small English hint)
+    struct Row { const char* hint; int id; const char* end; uint16_t col; };
     Row rows[4] = {
-        {"Tithi", tl, p.tithi_end, S6_RED},
-        {"Nakshatra", p.nakshatra, p.nak_end, S6_BLUE},
-        {"Yoga", p.yoga, p.yoga_end, S6_GREEN},
-        {"Karana", p.karana, "", S6_BLACK},
+        {"Tithi", idTithi(p), p.tithi_end, S6_RED},
+        {"Nakshatra", DEV_NAK + p.nak_idx, p.nak_end, S6_BLUE},
+        {"Yoga", DEV_YOGA + p.yoga_idx, p.yoga_end, S6_GREEN},
+        {"Karana", DEV_KARANA + p.karana_idx, "", S6_BLACK},
     };
     for (int i = 0; i < 4; i++) {
         int y = 46 + i * 52;
         cv.drawRoundRect(242, y, 344, 46, 6, S6_BLACK);
         cv.fillRect(243, y + 6, 5, 34, rows[i].col);
+        drawId(cv, 258, y + 3, rows[i].id, true, S6_BLACK);
         cv.setFont(&fonts::DejaVu12);
-        cv.setTextDatum(middle_left);
-        cv.setTextColor(S6_BLACK);
-        cv.drawString(rows[i].label, 256, y + 13);
-        cv.setFont(&fonts::FreeSansBold12pt7b);
-        cv.drawString(rows[i].val, 256, y + 32);
+        cv.setTextDatum(middle_right);
+        cv.setTextColor(rows[i].col == S6_GREEN ? S6_BLACK : rows[i].col);
+        cv.drawString(rows[i].hint, 576, y + 13);
         if (rows[i].end[0]) {
-            cv.setFont(&fonts::DejaVu12);
-            cv.setTextDatum(middle_right);
             cv.setTextColor(S6_BLUE);
-            snprintf(buf, sizeof(buf), "upto %s", rows[i].end);
-            cv.drawString(buf, 576, y + 23);
+            bool fullDay = (rows[i].end[0] == 'F');
+            snprintf(buf, sizeof(buf), "%s", fullDay ? "24h" : rows[i].end);
+            cv.drawString(buf, 576, y + 33);
         }
     }
-    cv.drawRoundRect(242, 254, 168, 40, 6, S6_BLACK);
-    cv.drawRoundRect(418, 254, 168, 40, 6, S6_BLACK);
+    cv.drawRoundRect(242, 254, 168, 44, 6, S6_BLACK);
+    cv.drawRoundRect(418, 254, 168, 44, 6, S6_BLACK);
+    drawId(cv, 252, 256, DEV_LABEL + 7, false, S6_GREEN);
+    drawId(cv, 428, 256, DEV_LABEL + 8, false, S6_RED);
     cv.setFont(&fonts::DejaVu12);
     cv.setTextDatum(middle_left);
-    cv.setTextColor(S6_GREEN);
-    cv.drawString("Abhijit", 252, 266);
-    cv.setTextColor(S6_RED);
-    cv.drawString("Rahu Kaal", 428, 266);
     cv.setTextColor(S6_BLACK);
-    cv.drawString(p.abhijit_str, 252, 284);
-    cv.drawString(p.rahu_str, 428, 284);
-    cv.fillRoundRect(242, 302, 344, 28, 6, S6_YELLOW);
-    cv.setTextDatum(middle_center);
-    snprintf(buf, sizeof(buf), "%s  |  Moon %s  Sun %s",
-             state.panchang_day_offset ? "+1 DAY" : "TODAY", p.moon_rashi, p.sun_rashi);
-    cv.drawString(buf, 414, 316);
+    cv.drawString(p.abhijit_str, 252, 288);
+    cv.drawString(p.rahu_str, 428, 288);
+    cv.fillRoundRect(242, 306, 344, 40, 6, S6_YELLOW);
+    drawId(cv, 252, 312, state.panchang_day_offset ? DEV_LABEL + 11 : DEV_LABEL + 10, false, S6_BLACK);
+    {
+        int x = 330;
+        x += drawId(cv, x, 312, DEV_VARA + p.vara_idx, false, S6_BLACK) + 14;
+        x += drawId(cv, x, 312, DEV_RASHI + p.moon_rashi_idx, false, S6_BLACK) + 4;
+        x += drawId(cv, x, 312, DEV_LABEL + 12, false, S6_BLACK) * 0;  // label omitted to save space
+    }
 
     GfxWidgets::drawAppDock(cv, AppView::PANCHANG, state.panchang_day_offset ? "B: Today" : "B: Tomorrow");
 }

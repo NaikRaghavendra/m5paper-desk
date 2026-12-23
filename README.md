@@ -26,3 +26,9 @@ Open `web/ble_photo_uploader.html` in Chrome (Web Bluetooth), connect, pick an i
 
 ## Panel protection
 Hourly refresh (30 min minimum), quiet hours 23:00-07:00, panel sleep after every refresh, daily anti-ghosting sweep.
+
+## Offline content
+- Gita: all 701 verses (Devanagari pre-shaped on the PC, English translation by Swami Sivananda) -> `tools/fetch_gita.py` then `tools/build_assets.py`.
+- German: ~3000 common words from FreeDict deu-eng filtered by frequency and reverse-dictionary support -> `tools/build_german_big.py`.
+- Panchangam names are pre-rendered Devanagari bitmaps -> `tools/build_panchang_dev.py` (outputs `include/panchang_dev_*.h`).
+Upload data with `pio run -t uploadfs` after regenerating.

@@ -45,6 +45,11 @@ struct PanchangInfo {
     char abhijit_str[16]   = "";
     char rahu_str[16]      = "";
 
+    // Indices for Devanagari rendering
+    uint8_t nak_idx = 0, yoga_idx = 0, karana_idx = 0, moon_rashi_idx = 0, sun_rashi_idx = 0;
+    uint8_t masa_idx = 0, vara_idx = 0, ritu_idx = 0, samv_idx = 0;
+    uint8_t vrata_idx = 0;  // 0 = none, else 1 + index into DEV_VRATA
+
     float moon_phase       = 0.0f; // 0.0=New, 0.5=Full, 1.0=New
     char header_short[28]  = "";   // Compact top-bar string: e.g. "Margashirsha Sh. 13"
 };
