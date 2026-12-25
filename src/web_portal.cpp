@@ -1,4 +1,5 @@
 #include "web_portal.h"
+#include "net_sync.h"
 
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
@@ -485,10 +486,11 @@ async function saveAllConfig(){
   cfg.quiet_end_hour=parseInt(document.getElementById('qEnd').value)||7;
   cfg.sht_temp_offset_c=parseFloat(document.getElementById('shtOff').value)||0;
   const gk=document.getElementById('geminiKey').value.trim();
-  if(gk.length>=10){
+  if(gk.length>0){
+    toast('Verifying Gemini API key...');
     const gr=await api('/api/gemini/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:gk})});
-    if(!gr.ok){toast('Failed to save Gemini key');return;}
-    const gs=await gr.json();
+    const gs=await gr.json().catch(()=>({}));
+    if(!gr.ok){toast(gs.err||'Gemini API key verification failed');return;}
     document.getElementById('geminiKeyHint').textContent=gs.hint||'Saved';
     document.getElementById('geminiKey').value='';
   }
@@ -694,13 +696,14 @@ void WebPortal::registerRoutes() {
         touchActivity();
         if (!isAuthenticated()) { _server.send(401, "application/json", "{\"err\":\"auth\"}"); return; }
         String k = _cfgMgr->getGeminiApiKey();
+        bool valid = ConfigManager::isValidGeminiApiKeyFormat(k);
         String hint = "Not set";
-        if (k.length() >= 10) {
+        if (valid) {
             hint = k.substring(0, 4) + "..." + k.substring(k.length() - 4) + " (len " + String(k.length()) + ")";
         } else if (k.length() > 0) {
-            hint = "Invalid len " + String(k.length());
+            hint = "Invalid format (len " + String(k.length()) + ")";
         }
-        _server.send(200, "application/json", "{\"set\":" + String(k.length() >= 10 ? "true" : "false") + ",\"hint\":\"" + hint + "\"}");
+        _server.send(200, "application/json", "{\"set\":" + String(valid ? "true" : "false") + ",\"hint\":\"" + hint + "\"}");
     });
     _server.on("/api/gemini/save", HTTP_POST, [this]() {
         touchActivity();
@@ -713,9 +716,30 @@ void WebPortal::registerRoutes() {
             k = k.substring(1, k.length() - 1);
             k.trim();
         }
+        if (k.length() > 0) {
+            if (!ConfigManager::isValidGeminiApiKeyFormat(k)) {
+                _server.send(400, "application/json", "{\"err\":\"Invalid key format (must start with AIza...)\"}");
+                return;
+            }
+            if (WiFi.status() != WL_CONNECTED) {
+                _server.send(400, "application/json", "{\"err\":\"Connect device to Wi-Fi first to verify API key\"}");
+                return;
+            }
+            String verifyErr;
+            if (!NetSync::verifyGeminiApiKey(k, verifyErr)) {
+                JsonDocument errOut;
+                errOut["err"] = verifyErr.length() ? verifyErr : "API key verification failed";
+                String errJson;
+                serializeJson(errOut, errJson);
+                _server.send(400, "application/json", errJson);
+                return;
+            }
+        }
         bool ok = _cfgMgr->setGeminiApiKey(k);
         if (ok) _state->has_gemini_key = _cfgMgr->hasGeminiApiKey();
-        String hint = (k.length() >= 10) ? (k.substring(0, 4) + "..." + k.substring(k.length() - 4) + " (len " + String(k.length()) + ")") : "Not set";
+        String hint = ConfigManager::isValidGeminiApiKeyFormat(k)
+                          ? (k.substring(0, 4) + "..." + k.substring(k.length() - 4) + " (len " + String(k.length()) + ")")
+                          : "Not set";
         _server.send(ok ? 200 : 500, "application/json", ok ? ("{\"ok\":true,\"hint\":\"" + hint + "\"}") : "{\"err\":\"nvs\"}");
     });
     _server.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });

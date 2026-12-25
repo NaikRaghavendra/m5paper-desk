@@ -22,6 +22,7 @@ public:
                                      const struct tm& nowTm);
     bool fetchNewsFeeds(const DeviceConfig& cfg, NewsCache& outCache,
                         const struct tm& nowTm);
+    static bool verifyGeminiApiKey(const String& apiKey, String& errOut);
     bool fetchDailyArtIfDue(ConfigManager& cfgMgr, HwManager& hw, ContentStore& store,
                             const DeviceConfig& cfg, const struct tm& nowTm, bool force = false,
                             char* errOut = nullptr, size_t errSz = 0);

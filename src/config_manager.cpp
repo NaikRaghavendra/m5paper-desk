@@ -531,8 +531,17 @@ void ConfigManager::setSavedRadioIdx(uint8_t idx) {
     p.end();
 }
 
+bool ConfigManager::isValidGeminiApiKeyFormat(const String& key) {
+    if (!key.startsWith("AIza") || key.length() < 30 || key.length() > 64) return false;
+    for (size_t i = 0; i < key.length(); ++i) {
+        char c = key[i];
+        if (!isalnum((unsigned char)c) && c != '_' && c != '-') return false;
+    }
+    return true;
+}
+
 bool ConfigManager::hasGeminiApiKey() const {
-    return getGeminiApiKey().length() >= 10;
+    return isValidGeminiApiKeyFormat(getGeminiApiKey());
 }
 
 String ConfigManager::getGeminiApiKey() const {

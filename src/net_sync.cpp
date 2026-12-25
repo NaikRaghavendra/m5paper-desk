@@ -354,6 +354,49 @@ static uint8_t s6IndexFrom565(uint16_t c) {
     return best;
 }
 
+bool NetSync::verifyGeminiApiKey(const String& apiKey, String& errOut) {
+    errOut = "";
+    if (!ConfigManager::isValidGeminiApiKeyFormat(apiKey)) {
+        errOut = "Invalid key format (expected AIza...)";
+        return false;
+    }
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.setTimeout(15000);
+
+    const char* url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+    if (!http.begin(client, url)) {
+        errOut = "HTTPS begin failed";
+        return false;
+    }
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("x-goog-api-key", apiKey);
+
+    const char* body = "{\"contents\":[{\"parts\":[{\"text\":\"Reply OK\"}]}],\"generationConfig\":{\"maxOutputTokens\":4}}";
+    int code = http.POST(body);
+    String resp = http.getString();
+    http.end();
+
+    if (code == 200) {
+        JsonDocument doc;
+        if (!deserializeJson(doc, resp) && doc["candidates"][0]["content"]["parts"].is<JsonArray>()) {
+            return true;
+        }
+        errOut = "Unexpected Gemini response";
+        return false;
+    }
+
+    JsonDocument errDoc;
+    if (!deserializeJson(errDoc, resp) && errDoc["error"]["message"].is<const char*>()) {
+        errOut = errDoc["error"]["message"].as<String>();
+    } else {
+        errOut = "Gemini HTTP " + String(code);
+    }
+    return false;
+}
+
 bool NetSync::generateDailyArtOnDevice(ConfigManager& cfgMgr, ContentStore& store,
                                        const DeviceConfig& cfg, const char* ymd, bool force,
                                        char* errOut, size_t errSz) {
