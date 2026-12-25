@@ -51,8 +51,8 @@ void drawThickArc(M5Canvas& cv, int cx, int cy, int rOuter, int rInner,
 void drawConcentricYearRings(M5Canvas& cv, int cx, int cy, int outerR,
                              float yearPct, float monthPct, float dayPct,
                              int doy, int diy) {
-    const int ringW = max(10, outerR / 7);
-    const int gap   = max(5, outerR / 18);
+    const int ringW = max(9, outerR / 8);
+    const int gap   = max(4, outerR / 19);
 
     const int r1Out = outerR;
     const int r1In  = r1Out - ringW;
@@ -94,19 +94,14 @@ void drawConcentricYearRings(M5Canvas& cv, int cx, int cy, int outerR,
     cv.drawCircle(cx, cy, r3Out, S6_BLACK);
     cv.drawCircle(cx, cy, r3In,  S6_BLACK);
 
-    // Center badge: big year percentage + day count
-    char pctBuf[12];
+    // Center badge: big year percentage + day count fitted inside inner ring chord
+    char pctBuf[12], dayBuf[16];
     snprintf(pctBuf, sizeof(pctBuf), "%d%%", (int)roundf(yearPct));
-    cv.setTextDatum(middle_center);
-    cv.setFont(&fonts::FreeSansBold12pt7b);
-    cv.setTextColor(S6_BLACK);
-    cv.drawString(pctBuf, cx, cy - 8);
-
-    char dayBuf[16];
     snprintf(dayBuf, sizeof(dayBuf), "%d/%d", doy, diy);
-    cv.setFont(&fonts::FreeSansBold9pt7b);
-    cv.setTextColor(S6_BLUE);
-    cv.drawString(dayBuf, cx, cy + 13);
+
+    int chordW = max(24, (int)(2.0f * sqrtf(max(0.0f, (float)(r3In * r3In) - 121.0f))) - 8);
+    drawFittedString(cv, cx, cy - 7, chordW, 24, String(pctBuf), S6_BLACK, middle_center);
+    drawFittedString(cv, cx, cy + 11, chordW, 18, String(dayBuf), S6_BLUE, middle_center);
 }
 
 // ============================================================================
@@ -249,13 +244,13 @@ void drawBatteryIcon(M5Canvas& cv, int x, int y, int pct, bool usbCharging) {
 
 void drawWifiIcon(M5Canvas& cv, int x, int y, bool connected, bool configured) {
     uint16_t col = connected ? S6_GREEN : (configured ? S6_YELLOW : S6_RED);
-    int cx = x + 9;
-    int cy = y + 13;
-    cv.fillCircle(cx, cy, 2, col);
-    drawThickArc(cv, cx, cy, 7, 5, 225.0f, 90.0f, col);
-    drawThickArc(cv, cx, cy, 12, 10, 225.0f, 90.0f, col);
+    int cx = x + 12;
+    int cy = y + 17;
+    cv.fillCircle(cx, cy, 3, col);
+    drawThickArc(cv, cx, cy, 9, 6, 225.0f, 90.0f, col);
+    drawThickArc(cv, cx, cy, 15, 12, 225.0f, 90.0f, col);
     if (!connected) {
-        cv.drawWideLine(x + 1, y + 2, x + 17, y + 14, 2.0f, S6_RED);
+        cv.drawWideLine(x + 2, y + 3, x + 22, y + 18, 2.5f, S6_RED);
     }
 }
 
@@ -266,14 +261,14 @@ void drawThermometerIcon(M5Canvas& cv, int x, int y, uint16_t color) {
 }
 
 void drawDropletIcon(M5Canvas& cv, int x, int y, uint16_t color) {
-    cv.fillTriangle(x + 5, y, x + 1, y + 9, x + 9, y + 9, color);
-    cv.fillCircle(x + 5, y + 10, 4, color);
+    cv.fillTriangle(x + 6, y, x + 1, y + 11, x + 11, y + 11, color);
+    cv.fillCircle(x + 6, y + 12, 5, color);
 }
 
 void drawHomeIcon(M5Canvas& cv, int x, int y, uint16_t color) {
-    cv.fillTriangle(x + 7, y, x, y + 7, x + 14, y + 7, color);
-    cv.fillRect(x + 2, y + 7, 10, 8, color);
-    cv.fillRect(x + 5, y + 10, 4, 5, S6_BLACK);
+    cv.fillTriangle(x + 9, y, x, y + 9, x + 18, y + 9, color);
+    cv.fillRect(x + 3, y + 9, 12, 9, color);
+    cv.fillRect(x + 7, y + 12, 4, 6, S6_BLACK);
 }
 
 void drawWindIcon(M5Canvas& cv, int x, int y, uint16_t color) {
@@ -386,7 +381,7 @@ void drawLotusDivider(M5Canvas& cv, int cx, int y, int width) {
     cv.fillCircle(cx, y + 3, 3, S6_GREEN);
 }
 
-void drawArticleBadge(M5Canvas& cv, int x, int y, const char* article) {
+int drawArticleBadge(M5Canvas& cv, int x, int y, const char* article) {
     uint16_t bg = S6_YELLOW;
     uint16_t fg = S6_BLACK;
     if (strcmp(article, "der") == 0) { bg = S6_BLUE;  fg = S6_WHITE; }
@@ -400,6 +395,7 @@ void drawArticleBadge(M5Canvas& cv, int x, int y, const char* article) {
     cv.setTextDatum(middle_center);
     cv.setTextColor(fg);
     cv.drawString(article, x + w / 2, y + 15);
+    return w;
 }
 
 // ============================================================================
@@ -456,6 +452,13 @@ static void drawMiniAppIcon(M5Canvas& cv, AppView v, int cx, int cy, uint16_t co
             cv.drawFastVLine(cx, cy - 6, 9, col);
             cv.drawFastHLine(cx, cy - 6, 5, col);
             cv.drawFastHLine(cx, cy - 4, 5, col);
+            break;
+        case AppView::TRENDS:
+            cv.drawFastVLine(cx - 6, cy - 5, 11, col);
+            cv.drawFastHLine(cx - 6, cy + 5, 13, col);
+            cv.drawLine(cx - 5, cy + 3, cx - 1, cy - 2, col);
+            cv.drawLine(cx - 1, cy - 2, cx + 2, cy + 1, col);
+            cv.drawLine(cx + 2, cy + 1, cx + 6, cy - 4, col);
             break;
         default: break;
     }
@@ -733,12 +736,70 @@ static int wrapLines(M5Canvas& cv, const String& text, int maxW, String* out, in
     return n;
 }
 
+// Picks the largest bold font that fits (maxW, maxH) on a single line;
+// trims with "..." only if even the smallest font exceeds maxW.
+void drawFittedString(M5Canvas& cv, int x, int y, int maxW, int maxH,
+                      const String& text, uint16_t color, textdatum_t datum) {
+    static const lgfx::IFont* const FONTS[4] = {
+        &fonts::FreeSansBold24pt7b,
+        &fonts::FreeSansBold18pt7b,
+        &fonts::FreeSansBold12pt7b,
+        &fonts::FreeSansBold9pt7b
+    };
+    String s = text;
+    s.trim();
+    for (int fi = 0; fi < 4; ++fi) {
+        cv.setFont(FONTS[fi]);
+        if (cv.fontHeight() <= maxH && cv.textWidth(s) <= maxW) {
+            cv.setTextDatum(datum);
+            cv.setTextColor(color);
+            cv.drawString(s, x, y);
+            return;
+        }
+    }
+    cv.setFont(FONTS[3]);
+    while (s.length() > 3 && cv.textWidth(s + "...") > maxW) {
+        s.remove(s.length() - 1);
+        s.trim();
+    }
+    if (s != text && s.length() > 0 && cv.textWidth(s) > maxW) {
+        s += "...";
+    } else if (s.length() < text.length()) {
+        s += "...";
+    }
+    cv.setTextDatum(datum);
+    cv.setTextColor(color);
+    cv.drawString(s, x, y);
+}
+
+void drawFittedInRect(M5Canvas& cv, const Rect& r, const String& text,
+                      uint16_t color, textdatum_t datum) {
+    if (r.w <= 2 || r.h <= 2) return;
+    int ax = r.cx();
+    int ay = r.cy();
+    if (datum == middle_left || datum == top_left || datum == bottom_left) ax = r.x;
+    else if (datum == middle_right || datum == top_right || datum == bottom_right) ax = r.right();
+    if (datum == top_left || datum == top_center || datum == top_right) ay = r.y;
+    else if (datum == bottom_left || datum == bottom_center || datum == bottom_right) ay = r.bottom();
+    drawFittedString(cv, ax, ay, r.w, r.h, text, color, datum);
+}
+
+int drawWrappedInRect(M5Canvas& cv, const Rect& r, const String& text, uint16_t color) {
+    if (r.w <= 4 || r.h <= 4) return r.y;
+    return drawWrappedText(cv, r.x, r.y, r.w, 1, r.h, text, color);
+}
+
 // Never cuts text mid-sentence: picks the largest bold font that fits the box
 // (maxLines * lineHeight tall); if the text is still too long it is shortened
 // to the last complete clause/sentence that fits (word-boundary "..." as last resort).
 int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
                     int lineHeight, const String& text, uint16_t color) {
-    static const lgfx::IFont* const FONTS[2] = {&fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b};
+    static const lgfx::IFont* const FONTS[4] = {
+        &fonts::FreeSansBold24pt7b,
+        &fonts::FreeSansBold18pt7b,
+        &fonts::FreeSansBold12pt7b,
+        &fonts::FreeSansBold9pt7b
+    };
     const int boxH = maxLines * lineHeight;
     String lines[12];
     String core = text;      // text without trailing ellipsis
@@ -747,13 +808,18 @@ int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
     String work = core;
 
     for (int attempt = 0; attempt < 80; ++attempt) {
-        for (int fi = 0; fi < 2; ++fi) {
+        for (int fi = 0; fi < 4; ++fi) {
             cv.setFont(FONTS[fi]);
             const int fh = cv.fontHeight() + 2;
             const int fit = boxH / fh;
             if (fit < 1) continue;
             int n = wrapLines(cv, work, maxW, lines, 12);
             if (n <= fit && n <= 12) {
+                bool allFitW = true;
+                for (int i = 0; i < n; ++i) {
+                    if (cv.textWidth(lines[i]) > maxW) { allFitW = false; break; }
+                }
+                if (!allFitW) continue;
                 cv.setTextColor(color);
                 cv.setTextDatum(top_left);
                 int cy = y;

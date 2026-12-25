@@ -56,7 +56,8 @@ enum class AppView : uint8_t {
     GITA       = 6,
     PHOTO      = 7,
     RADIO      = 8,
-    COUNT      = 9
+    TRENDS     = 9,
+    COUNT      = 10
 };
 
 // Special non-carousel overlays
@@ -229,6 +230,15 @@ struct GitaVerse {
     }
 };
 
+struct TrendSample {
+    uint32_t epoch;
+    int16_t  temp_x10;   // SHT40 temp * 10 (-32768 if invalid)
+    uint16_t hum_x10;    // SHT40 humidity * 10 (65535 if invalid)
+    int8_t   batt_pct;   // 0..100 (-1 if unknown)
+    uint8_t  flags;      // bit0 = usb_powered
+    uint16_t reserved;
+};
+
 struct RuntimeState {
     AppView current_view = AppView::DASHBOARD;
     OverlayMode overlay = OverlayMode::NONE;
@@ -247,6 +257,7 @@ struct RuntimeState {
     int16_t gita_offset = 0;   // Manual offset from hourly index
     int16_t photo_offset = 0;  // Manual offset from hourly index
     int8_t  panchang_day_offset = 0; // 0 = Today, 1 = Tomorrow preview
+    uint8_t trends_day_offset = 0;   // 0 = Today, 1 = Yesterday, ..., 13
     bool radio_playing = false;
     char radio_status[48] = "Stopped";
     char radio_meta[96] = "";

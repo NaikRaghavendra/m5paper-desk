@@ -68,4 +68,44 @@ int drawHeader(M5Canvas& cv, int x, int y, const PanchangInfo& p, bool large, ui
     return cx - x;
 }
 
+static void inkBounds(int id, bool large, int& minR, int& maxR) {
+    if (id < 0 || id >= DEV_COUNT) return;
+    const DevGlyph& g = tbl(large)[id];
+    const uint8_t* bits = dat(large) + g.off;
+    const int stride = (g.w + 7) / 8;
+    for (int row = 0; row < g.h; ++row) {
+        const uint8_t* r = bits + row * stride;
+        for (int b = 0; b < stride; ++b) {
+            if (r[b]) {
+                if (row < minR) minR = row;
+                if (row > maxR) maxR = row;
+                break;
+            }
+        }
+    }
+}
+
+int drawIdFitted(M5Canvas& cv, int x, int yCenter, int maxW, int maxH, int id, uint16_t color, int align) {
+    bool useLg = (widthOf(id, true) <= maxW) && (heightOf(true) <= maxH + 4);
+    int minR = 999, maxR = -1;
+    inkBounds(id, useLg, minR, maxR);
+    int inkMid = (maxR >= minR) ? (minR + maxR + 1) / 2 : heightOf(useLg) / 2;
+    return drawId(cv, x, yCenter - inkMid, id, useLg, color, align);
+}
+
+int drawHeaderFitted(M5Canvas& cv, int x, int yCenter, int maxW, int maxH, const PanchangInfo& p, uint16_t color) {
+    bool useLg = (headerWidth(p, true) <= maxW) && (heightOf(true) <= maxH + 4);
+    int minR = 999, maxR = -1;
+    inkBounds(DEV_MASA + p.masa_idx, useLg, minR, maxR);
+    if (p.tithi_idx == 14 || p.tithi_idx == 29) {
+        inkBounds(idTithi(p), useLg, minR, maxR);
+    } else {
+        inkBounds(DEV_PAKSHA + (p.tithi_idx >= 15), useLg, minR, maxR);
+        inkBounds(DEV_DIGIT + p.tithi_num15 % 10, useLg, minR, maxR);
+        if (p.tithi_num15 >= 10) inkBounds(DEV_DIGIT + p.tithi_num15 / 10, useLg, minR, maxR);
+    }
+    int inkMid = (maxR >= minR) ? (minR + maxR + 1) / 2 : heightOf(useLg) / 2;
+    return drawHeader(cv, x, yCenter - inkMid, p, useLg, color);
+}
+
 }  // namespace PanchangDev

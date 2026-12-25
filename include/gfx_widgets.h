@@ -11,6 +11,65 @@
  */
 namespace GfxWidgets {
 
+// Deterministic non-overlapping rectangle layout primitive
+struct Rect {
+    int x;
+    int y;
+    int w;
+    int h;
+
+    Rect(int x_ = 0, int y_ = 0, int w_ = 0, int h_ = 0) : x(x_), y(y_), w(w_), h(h_) {}
+
+    int right()  const { return x + w; }
+    int bottom() const { return y + h; }
+    int cx()     const { return x + w / 2; }
+    int cy()     const { return y + h / 2; }
+
+    Rect inset(int dx, int dy) const {
+        return {x + dx, y + dy, max(0, w - 2 * dx), max(0, h - 2 * dy)};
+    }
+    Rect takeLeft(int takeW, int gap = 0) {
+        int tw = min(takeW, w);
+        Rect r = {x, y, tw, h};
+        int adv = min(w, tw + gap);
+        x += adv; w -= adv;
+        return r;
+    }
+    Rect takeRight(int takeW, int gap = 0) {
+        int tw = min(takeW, w);
+        Rect r = {x + w - tw, y, tw, h};
+        w = max(0, w - tw - gap);
+        return r;
+    }
+    Rect takeTop(int takeH, int gap = 0) {
+        int th = min(takeH, h);
+        Rect r = {x, y, w, th};
+        int adv = min(h, th + gap);
+        y += adv; h -= adv;
+        return r;
+    }
+    Rect takeBottom(int takeH, int gap = 0) {
+        int th = min(takeH, h);
+        Rect r = {x, y + h - th, w, th};
+        h = max(0, h - th - gap);
+        return r;
+    }
+    Rect col(int idx, int count, int gap = 0) const {
+        int cw = (w - gap * (count - 1)) / count;
+        return {x + idx * (cw + gap), y, cw, h};
+    }
+    Rect row(int idx, int count, int gap = 0) const {
+        int rh = (h - gap * (count - 1)) / count;
+        return {x, y + idx * (rh + gap), w, rh};
+    }
+    Rect notchSafe(int notchLeft = 570, int notchTop = 158, int notchBottom = 230) const {
+        if (y < notchBottom && bottom() > notchTop && right() > notchLeft) {
+            return {x, y, max(0, notchLeft - x), h};
+        }
+        return *this;
+    }
+};
+
 // Crisp thick circular arc (startDeg = -90 is 12 o'clock, clockwise)
 void drawThickArc(M5Canvas& cv, int cx, int cy, int rOuter, int rInner,
                   float startDeg, float sweepDeg, uint16_t color);
@@ -56,7 +115,7 @@ void drawTempString(M5Canvas& cv, int x, int y, float tempC, bool showDecimal,
                     textdatum_t datum = middle_left);
 
 // Color-coded German article/POS pill badge (Blue=der, Red=die, Green=das, Yellow+Black=other)
-void drawArticleBadge(M5Canvas& cv, int x, int y, const char* article);
+int drawArticleBadge(M5Canvas& cv, int x, int y, const char* article);
 
 // Hardware-accurate edge button indicators for M5PaperColor C151 (setRotation(3)):
 //   Top edge:   Btn B (G9, x=458) = Prev/Vol-, Btn A (G10, x=544) = Next/Vol+
@@ -74,9 +133,20 @@ void drawMonoBitmap(M5Canvas& cv, int x, int y, uint16_t w, uint16_t h,
 // Render crisp QR code (using ricmoo/QRCode)
 void drawQrCode(M5Canvas& cv, int x, int y, int boxSize, const char* payload);
 
+// Single-line dynamic text helper: picks largest bold font fitting (maxW, maxH), trims with "..." only if needed
+void drawFittedString(M5Canvas& cv, int x, int y, int maxW, int maxH,
+                      const String& text, uint16_t color, textdatum_t datum = middle_left);
+
+// Rect-based single-line fitted text (auto-anchors to datum inside r)
+void drawFittedInRect(M5Canvas& cv, const Rect& r, const String& text,
+                      uint16_t color, textdatum_t datum = middle_center);
+
 // Word-wrapped text helper returning final Y
 int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
                     int lineHeight, const String& text, uint16_t color);
+
+// Rect-based word-wrapped text (fills r using largest bold font that fits both width & height)
+int drawWrappedInRect(M5Canvas& cv, const Rect& r, const String& text, uint16_t color);
 
 // Helper: leap year & calendar math
 bool isLeapYear(int year);

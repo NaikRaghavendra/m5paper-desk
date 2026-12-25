@@ -103,6 +103,17 @@ canvas{max-width:100%;border:1px solid #111;border-radius:8px;background:#fff}
         </div>
         <h2 style="margin-top:18px">Saved Cities Library</h2>
         <div id="citiesList"></div>
+        <div class="grid" style="margin-top:12px">
+          <div><label>Quick-Add Common Indian &amp; Global Cities</label>
+            <select id="cityPresetSel" onchange="pickPresetCity(this.value)">
+              <option value="">-- Select a city to add --</option>
+            </select>
+          </div>
+          <div><label>Search Any City (Type to search)</label>
+            <input id="citySearch" placeholder="Type city name (e.g. Udupi, Udaipur, Zurich)..." oninput="onCitySearch()">
+            <div id="citySearchRes" style="margin-top:4px"></div>
+          </div>
+        </div>
         <div class="grid" style="margin-top:10px">
           <div><label>City Name</label><input id="addCityName" placeholder="e.g. Hamburg"></div>
           <div><label>Country</label><input id="addCityCC" placeholder="DE / IN / CH"></div>
@@ -289,6 +300,8 @@ function renderConfigForm(){
   document.getElementById('deepSleep').checked=!!cfg.deep_sleep_on_battery;
   document.getElementById('sndFb').checked=!!cfg.sound_feedback;
 
+  initCityPresets();
+
   // Cities dropdowns & reorderable list
   const s1=document.getElementById('city1Sel'), s2=document.getElementById('city2Sel'), cl=document.getElementById('citiesList');
   s1.innerHTML=''; s2.innerHTML=''; cl.innerHTML='';
@@ -323,6 +336,106 @@ function moveItem(key, idx, dir){
   }
   renderConfigForm();
   toast('Reordered — click Save to apply');
+}
+
+const CITY_PRESETS = [
+  ['Bengaluru','IN',12.9716,77.5946,330],['Mumbai','IN',19.0760,72.8777,330],
+  ['New Delhi','IN',28.6139,77.2090,330],['Pune','IN',18.5204,73.8567,330],
+  ['Hyderabad','IN',17.3850,78.4867,330],['Chennai','IN',13.0827,80.2707,330],
+  ['Kolkata','IN',22.5726,88.3639,330],['Ahmedabad','IN',23.0225,72.5714,330],
+  ['Jaipur','IN',26.9124,75.7873,330],['Kochi','IN',9.9312,76.2673,330],
+  ['Lucknow','IN',26.8467,80.9462,330],['Chandigarh','IN',30.7333,76.7794,330],
+  ['Surat','IN',21.1702,72.8311,330],['Nagpur','IN',21.1458,79.0882,330],
+  ['Indore','IN',22.7196,75.8577,330],['Bhopal','IN',23.2599,77.4126,330],
+  ['Visakhapatnam','IN',17.6868,83.2185,330],['Patna','IN',25.5941,85.1376,330],
+  ['Bhubaneswar','IN',20.2961,85.8245,330],['Thiruvananthapuram','IN',8.5241,76.9366,330],
+  ['Mysuru','IN',12.2958,76.6394,330],['Mangaluru','IN',12.9141,74.8560,330],
+  ['Udupi','IN',13.3409,74.7421,330],['Coimbatore','IN',11.0168,76.9558,330],
+  ['Madurai','IN',9.9252,78.1198,330],['Varanasi','IN',25.3176,82.9739,330],
+  ['Amritsar','IN',31.6340,74.8723,330],['Guwahati','IN',26.1445,91.7362,330],
+  ['Dehradun','IN',30.3165,78.0322,330],['Shimla','IN',31.1048,77.1734,330],
+  ['Panaji','IN',15.4909,73.8278,330],['Vadodara','IN',22.3072,73.1812,330],
+  ['Nashik','IN',19.9975,73.7898,330],['Rajkot','IN',22.3039,70.8022,330],
+  ['Berlin','DE',52.5200,13.4050,60],['Munich','DE',48.1351,11.5820,60],
+  ['Frankfurt','DE',50.1109,8.6821,60],['Hamburg','DE',53.5511,9.9937,60],
+  ['Zurich','CH',47.3769,8.5417,60],['London','GB',51.5074,-0.1278,0]
+];
+
+function initCityPresets(){
+  const sel=document.getElementById('cityPresetSel');
+  if(!sel||sel.options.length>1)return;
+  CITY_PRESETS.forEach((p,idx)=>{
+    sel.add(new Option(`${p[0]} (${p[1]})`, idx));
+  });
+}
+
+function addCityDirect(name,country,lat,lon,utc_offset_min){
+  if(cfg.cities.length>=12){toast('Max 12 cities reached — remove one first');return;}
+  if(cfg.cities.some(c=>c.name.toLowerCase()===name.toLowerCase()&&c.country===country)){
+    toast(name+' already in list');return;
+  }
+  cfg.cities.push({name,country,lat,lon,utc_offset_min});
+  renderConfigForm();
+  toast('Added '+name+' — click Save');
+}
+
+function pickPresetCity(val){
+  if(val==='')return;
+  const p=CITY_PRESETS[parseInt(val)];
+  if(!p)return;
+  addCityDirect(p[0],p[1],p[2],p[3],p[4]);
+  document.getElementById('cityPresetSel').value='';
+}
+
+let citySearchTimer=null;
+function renderSearchHits(hits){
+  const box=document.getElementById('citySearchRes');
+  box.innerHTML='';
+  hits.slice(0,6).forEach(h=>{
+    const sub=h.sub?` <span class="small">(${h.sub})</span>`:'';
+    const div=document.createElement('div');
+    div.className='list-item';
+    div.innerHTML=`<span><b>${h.name}</b>, ${h.country}${sub} <span class="small">[${h.lat.toFixed(2)}, ${h.lon.toFixed(2)}]</span></span><button class="sec">+ Add</button>`;
+    div.querySelector('button').onclick=()=>{
+      addCityDirect(h.name,h.country,h.lat,h.lon,h.utc);
+      document.getElementById('citySearch').value='';
+      box.innerHTML='';
+    };
+    box.appendChild(div);
+  });
+}
+
+function onCitySearch(){
+  const q=document.getElementById('citySearch').value.trim();
+  const box=document.getElementById('citySearchRes');
+  if(q.length<2){box.innerHTML='';return;}
+  const ql=q.toLowerCase();
+  const localHits=CITY_PRESETS.filter(p=>p[0].toLowerCase().includes(ql)).map(p=>({
+    name:p[0],country:p[1],lat:p[2],lon:p[3],utc:p[4],sub:'Preset'
+  }));
+  renderSearchHits(localHits);
+  clearTimeout(citySearchTimer);
+  citySearchTimer=setTimeout(async()=>{
+    try{
+      const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en&format=json`);
+      if(!r.ok)return;
+      const d=await r.json();
+      if(!d.results)return;
+      const webHits=d.results.map(x=>({
+        name:x.name,
+        country:x.country_code||'--',
+        lat:x.latitude,
+        lon:x.longitude,
+        utc:Math.round((x.utc_offset_seconds||0)/60)||((x.country_code==='IN')?330:60),
+        sub:x.admin1||x.country||''
+      }));
+      const merged=[...localHits];
+      webHits.forEach(w=>{
+        if(!merged.some(m=>m.name.toLowerCase()===w.name.toLowerCase()&&m.country===w.country))merged.push(w);
+      });
+      renderSearchHits(merged);
+    }catch(e){}
+  },350);
 }
 
 function addCity(){

@@ -37,6 +37,10 @@ public:
     bool saveNewsCache(const NewsCache& nc);
     bool loadNewsCache(NewsCache& nc);
 
+    // Device telemetry trend logger (Temp, Humidity, Battery %)
+    void appendTrendSample(uint32_t epoch, const ShtReading& sht, int8_t battPct, bool usbPowered);
+    size_t loadTrendsForDay(uint32_t dayStartEpoch, TrendSample* outBuf, size_t maxCount);
+
 private:
     bool _sdAvailable = false;
     uint16_t _wordCount = 0;

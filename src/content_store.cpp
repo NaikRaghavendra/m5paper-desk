@@ -21,6 +21,10 @@ bool ContentStore::begin(bool sdAvailable) {
     if (!LittleFS.exists("/cache"))  LittleFS.mkdir("/cache");
     if (!LittleFS.exists("/photos")) LittleFS.mkdir("/photos");
     if (!LittleFS.exists("/data"))   LittleFS.mkdir("/data");
+    if (_sdAvailable) {
+        if (!SD.exists("/cache"))  SD.mkdir("/cache");
+        if (!SD.exists("/photos")) SD.mkdir("/photos");
+    }
 
     _wordCount = getGermanWordCount();
     _gitaCount = getGitaVerseCount();
@@ -39,8 +43,11 @@ uint16_t ContentStore::getGermanWordCount() {
     uint16_t count = 0;
     while (f.available()) {
         String line = f.readStringUntil('\n');
-        line.trim();
-        if (line.length() > 3) count++;
+        while (line.length() > 0 && (line[line.length() - 1] == '\r' || line[line.length() - 1] == '\n')) {
+            line.remove(line.length() - 1);
+        }
+        if (line.length() <= 3) continue;
+        count++;
     }
     f.close();
     _wordCount = count;
@@ -69,7 +76,9 @@ bool ContentStore::loadGermanWord(uint32_t hourSeed, int16_t manualOffset, Germa
     String foundLine;
     while (f.available()) {
         String line = f.readStringUntil('\n');
-        line.trim();
+        while (line.length() > 0 && (line[line.length() - 1] == '\r' || line[line.length() - 1] == '\n')) {
+            line.remove(line.length() - 1);
+        }
         if (line.length() <= 3) continue;
         if (cur == target) {
             foundLine = line;
@@ -472,4 +481,98 @@ bool ContentStore::loadNewsCache(NewsCache& nc) {
         nc.count++;
     }
     return true;
+}
+
+// ============================================================================
+// Device Telemetry Trend Logger (LittleFS + microSD when inserted)
+// ============================================================================
+static constexpr const char* TRENDS_PATH = "/cache/trends.bin";
+static constexpr size_t MAX_TREND_SAMPLES_FLASH = 1344; // ~14 days @ 15-min intervals (~16 KB)
+static constexpr size_t MAX_TREND_SAMPLES_SD    = 8640; // ~90 days @ 15-min intervals (~104 KB)
+
+static void appendSampleToFs(fs::FS& fs, const TrendSample& s, size_t maxSamples) {
+    size_t count = 0;
+    uint32_t lastEp = 0;
+    if (fs.exists(TRENDS_PATH)) {
+        File rf = fs.open(TRENDS_PATH, "r");
+        if (rf) {
+            count = rf.size() / sizeof(TrendSample);
+            if (count > 0) {
+                rf.seek((count - 1) * sizeof(TrendSample));
+                TrendSample prev;
+                if (rf.read((uint8_t*)&prev, sizeof(prev)) == sizeof(prev)) {
+                    lastEp = prev.epoch;
+                }
+            }
+            rf.close();
+        }
+    }
+    if (lastEp > 0 && s.epoch >= lastEp && (s.epoch - lastEp) < 900) {
+        return;
+    }
+    if (count >= maxSamples) {
+        size_t keep = maxSamples / 2;
+        TrendSample* buf = (TrendSample*)malloc(keep * sizeof(TrendSample));
+        if (buf) {
+            File rf = fs.open(TRENDS_PATH, "r");
+            if (rf) {
+                rf.seek((count - keep) * sizeof(TrendSample));
+                size_t got = rf.read((uint8_t*)buf, keep * sizeof(TrendSample));
+                rf.close();
+                File wf = fs.open(TRENDS_PATH, "w");
+                if (wf) {
+                    wf.write((const uint8_t*)buf, got);
+                    wf.close();
+                }
+            }
+            free(buf);
+        }
+    }
+    File af = fs.open(TRENDS_PATH, "a");
+    if (af) {
+        af.write((const uint8_t*)&s, sizeof(s));
+        af.close();
+    }
+}
+
+void ContentStore::appendTrendSample(uint32_t epoch, const ShtReading& sht, int8_t battPct, bool usbPowered) {
+    if (epoch < 1700000000UL) return;
+
+    TrendSample s;
+    s.epoch    = epoch;
+    s.temp_x10 = sht.valid ? (int16_t)roundf(sht.temp_c * 10.0f) : INT16_MIN;
+    s.hum_x10  = sht.valid ? (uint16_t)roundf(constrain(sht.humidity, 0.0f, 100.0f) * 10.0f) : UINT16_MAX;
+    s.batt_pct = battPct;
+    s.flags    = usbPowered ? 1 : 0;
+    s.reserved = 0;
+
+    // Always persist to internal LittleFS flash (survives reboots & deep sleep)
+    appendSampleToFs(LittleFS, s, MAX_TREND_SAMPLES_FLASH);
+
+    // Also persist to microSD when inserted (longer 90-day history)
+    if (_sdAvailable) {
+        if (!SD.exists("/cache")) SD.mkdir("/cache");
+        appendSampleToFs(SD, s, MAX_TREND_SAMPLES_SD);
+    }
+}
+
+size_t ContentStore::loadTrendsForDay(uint32_t dayStartEpoch, TrendSample* outBuf, size_t maxCount) {
+    if (!outBuf || maxCount == 0) return 0;
+    fs::FS& fs = (_sdAvailable && SD.exists(TRENDS_PATH)) ? (fs::FS&)SD : (fs::FS&)LittleFS;
+    if (!fs.exists(TRENDS_PATH)) return 0;
+    File f = fs.open(TRENDS_PATH, "r");
+    if (!f) return 0;
+
+    uint32_t dayEndEpoch = dayStartEpoch + 86400UL;
+    size_t outN = 0;
+    TrendSample s;
+    while (f.read((uint8_t*)&s, sizeof(s)) == sizeof(s)) {
+        if (s.epoch >= dayStartEpoch && s.epoch < dayEndEpoch) {
+            if (outN < maxCount) {
+                outBuf[outN++] = s;
+            }
+        }
+    }
+    f.close();
+    return outN;
 }

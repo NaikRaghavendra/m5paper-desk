@@ -65,6 +65,8 @@ static void renderAndFlush(bool allowDailyClean = false) {
     g_state.total_refreshes = g_cfgMgr.getTotalRefreshes();
     g_state.daily_refreshes = g_cfgMgr.getDailyRefreshes(nowTm.tm_yday);
 
+    g_store.appendTrendSample(nowEp, g_state.sht, (int8_t)g_state.battery_pct, g_state.usb_powered);
+
     g_ui.renderCurrentScreen(g_display.canvas(), g_cfg, g_state, nowTm, g_weather, g_news, g_store);
 
     bool doClean = allowDailyClean && g_display.needsDailyCleanSweep(g_cfgMgr, nowTm);
@@ -248,6 +250,11 @@ static void handleActionButtonShort() {
 
         case AppView::RADIO:
             toggleRadioPlayback();
+            break;
+
+        case AppView::TRENDS:
+            g_state.trends_day_offset = (g_state.trends_day_offset + 1) % 14;
+            renderAndFlush(false);
             break;
 
         default:
@@ -490,6 +497,10 @@ void loop() {
             }
             renderAndFlush(false);
             g_lastActivityMs = millis();
+        } else if (g_state.current_view == AppView::TRENDS) {
+            g_state.trends_day_offset = 0;
+            renderAndFlush(false);
+            g_lastActivityMs = millis();
         }
     } else if (M5.BtnC.wasSingleClicked()) {
         if (g_navPending) {
@@ -511,6 +522,13 @@ void loop() {
     if (millis() - lastClockPollMs >= 15000) {
         lastClockPollMs = millis();
         g_state.usb_powered = g_hw.isUsbPowered();
+
+        static uint32_t lastTrendPollMs = 0;
+        if (millis() - lastTrendPollMs >= 900000UL) { // every 15 min while awake
+            lastTrendPollMs = millis();
+            refreshSensorsAndPower();
+            g_store.appendTrendSample(g_hw.getEpoch(), g_state.sht, (int8_t)g_state.battery_pct, g_state.usb_powered);
+        }
 
         struct tm nowTm;
         g_hw.getLocalTime(nowTm);
