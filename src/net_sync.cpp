@@ -6,6 +6,8 @@
 #include <WiFiClientSecure.h>
 #include <esp_sntp.h>
 
+extern const uint8_t rootca_crt_bundle_start[] asm("_binary_data_cert_x509_crt_bundle_bin_start");
+
 static void safeCopyStr(char* dst, size_t sz, const char* src) {
     if (!dst || sz == 0) return;
     if (!src) { dst[0] = '\0'; return; }
@@ -182,7 +184,7 @@ bool NetSync::fetchSingleRssFeed(const NewsSourceConfig& src, NewsCache& outCach
     if (!src.enabled || strlen(src.url) < 8) return false;
 
     WiFiClientSecure tlsClient;
-    tlsClient.setInsecure(); // RSS feeds rotate CDN certs frequently; read-only public headlines
+    tlsClient.setCACertBundle(rootca_crt_bundle_start);
     WiFiClient plainClient;
     HTTPClient http;
     http.setTimeout(7000);
@@ -362,7 +364,7 @@ bool NetSync::verifyGeminiApiKey(const String& apiKey, String& errOut) {
     }
 
     WiFiClientSecure client;
-    client.setInsecure();
+    client.setCACertBundle(rootca_crt_bundle_start);
     HTTPClient http;
     http.setTimeout(15000);
 
@@ -451,7 +453,7 @@ bool NetSync::generateDailyArtOnDevice(ConfigManager& cfgMgr, ContentStore& stor
     serializeJson(reqDoc, reqBody);
 
     WiFiClientSecure client;
-    client.setInsecure();
+    client.setCACertBundle(rootca_crt_bundle_start);
     HTTPClient http;
     http.setTimeout(30000);
 
