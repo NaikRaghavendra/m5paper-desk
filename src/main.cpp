@@ -205,6 +205,7 @@ static void handleActionButtonShort() {
 
         case AppView::PANCHANG:
             g_state.panchang_day_offset = (g_state.panchang_day_offset + 1) % 2;
+            g_cfgMgr.setPanchangDayOffset(g_state.panchang_day_offset);
             renderAndFlush(false);
             break;
 
@@ -224,6 +225,7 @@ static void handleActionButtonShort() {
         case AppView::NEWS: {
             uint8_t pages = max((uint8_t)1, (uint8_t)((g_news.count + 3) / 4));
             g_state.news_page = (g_state.news_page + 1) % pages;
+            g_cfgMgr.setNewsPage(g_state.news_page);
             renderAndFlush(false);
             break;
         }
@@ -254,6 +256,23 @@ static void handleActionButtonShort() {
 
         case AppView::TRENDS:
             g_state.trends_day_offset = (g_state.trends_day_offset + 1) % 14;
+            g_cfgMgr.setTrendsDayOffset(g_state.trends_day_offset);
+            renderAndFlush(false);
+            break;
+
+        case AppView::DAILY_ART:
+            if (strlen(g_cfg.daily_art_url) >= 8 && g_cfgMgr.hasWifiCredentials()) {
+                g_hw.setLeds(255, 210, 0, 45);
+                if (g_net.connectWifi(g_cfgMgr.getWifiSsid(), g_cfgMgr.getWifiPassword(), 10000)) {
+                    g_state.wifi_connected = true;
+                    struct tm nowTm;
+                    g_hw.getLocalTime(nowTm);
+                    g_net.fetchDailyArtIfDue(g_cfgMgr, g_hw, g_store, g_cfg, nowTm, true);
+                    g_net.disconnectWifi();
+                    g_state.wifi_connected = false;
+                }
+                g_hw.ledsOff();
+            }
             renderAndFlush(false);
             break;
 
@@ -325,9 +344,16 @@ void setup() {
     g_state.boot_count      = g_cfgMgr.incrementBootCount();
     g_state.wifi_configured = g_cfgMgr.hasWifiCredentials();
     g_state.sd_available    = g_hw.mountSdIfInserted();
-    g_state.dict_offset     = g_cfgMgr.getDictOffset();
-    g_state.gita_offset     = g_cfgMgr.getGitaOffset();
-    g_state.photo_offset    = g_cfgMgr.getPhotoOffset();
+    g_state.dict_offset         = g_cfgMgr.getDictOffset();
+    g_state.gita_offset         = g_cfgMgr.getGitaOffset();
+    g_state.photo_offset        = g_cfgMgr.getPhotoOffset();
+    g_state.news_page           = g_cfgMgr.getNewsPage();
+    g_state.panchang_day_offset = g_cfgMgr.getPanchangDayOffset();
+    g_state.trends_day_offset   = g_cfgMgr.getTrendsDayOffset();
+    g_cfg.volume                = g_cfgMgr.getSavedVolume(g_cfg.volume);
+    if (g_cfg.radio_count > 0) {
+        g_cfg.active_radio_idx = g_cfgMgr.getSavedRadioIdx(g_cfg.active_radio_idx) % g_cfg.radio_count;
+    }
 
     // Cold boot ALWAYS starts on Home Screen (Dashboard).
     // Hourly auto-refresh & deep-sleep wakes ALWAYS preserve whichever page the user switched to.
@@ -447,7 +473,7 @@ void loop() {
         if (radioVolMode) {
             g_cfg.volume = (uint8_t)max(20, (int)g_cfg.volume - 25);
             g_radio.setVolume(g_cfg.volume);
-            g_cfgMgr.saveConfig(g_cfg);
+            g_cfgMgr.setSavedVolume(g_cfg.volume);
             g_hw.setLeds(0, 120, 255, 35);
             delay(80);
             g_hw.ledsOff();
@@ -463,7 +489,7 @@ void loop() {
         if (radioVolMode) {
             g_cfg.volume = (uint8_t)min(255, (int)g_cfg.volume + 25);
             g_radio.setVolume(g_cfg.volume);
-            g_cfgMgr.saveConfig(g_cfg);
+            g_cfgMgr.setSavedVolume(g_cfg.volume);
             g_hw.setLeds(0, 220, 80, 35);
             delay(80);
             g_hw.ledsOff();
@@ -491,6 +517,7 @@ void loop() {
             return;
         } else if (g_state.current_view == AppView::RADIO && g_cfg.radio_count > 1) {
             g_cfg.active_radio_idx = (g_cfg.active_radio_idx + 1) % g_cfg.radio_count;
+            g_cfgMgr.setSavedRadioIdx(g_cfg.active_radio_idx);
             g_cfgMgr.saveConfig(g_cfg);
             if (g_radio.isPlaying()) {
                 g_radio.startStation(g_cfg.radio_stations[g_cfg.active_radio_idx], g_cfg.volume, g_state);
@@ -499,6 +526,7 @@ void loop() {
             g_lastActivityMs = millis();
         } else if (g_state.current_view == AppView::TRENDS) {
             g_state.trends_day_offset = 0;
+            g_cfgMgr.setTrendsDayOffset(0);
             renderAndFlush(false);
             g_lastActivityMs = millis();
         }

@@ -101,6 +101,8 @@ bool ConfigManager::loadConfig(DeviceConfig& cfg) {
 }
 
 bool ConfigManager::saveConfig(const DeviceConfig& cfg) {
+    setSavedVolume(cfg.volume);
+    setSavedRadioIdx(cfg.active_radio_idx);
     String json = exportConfigJson(cfg);
     File f = LittleFS.open(CONFIG_PATH, "w");
     if (!f) return false;
@@ -132,6 +134,7 @@ String ConfigManager::exportConfigJson(const DeviceConfig& cfg) const {
     doc["active_city_2"] = cfg.active_city_2;
     doc["active_radio_idx"] = cfg.active_radio_idx;
     doc["pinned_photo"] = cfg.pinned_photo;
+    doc["daily_art_url"] = cfg.daily_art_url;
 
     JsonArray cities = doc["cities"].to<JsonArray>();
     for (uint8_t i = 0; i < cfg.city_count && i < MAX_CITIES; ++i) {
@@ -202,6 +205,9 @@ bool ConfigManager::importConfigJson(const String& jsonStr, DeviceConfig& cfg) {
     }
     if (doc["pinned_photo"].is<const char*>()) {
         safeCopy(cfg.pinned_photo, sizeof(cfg.pinned_photo), doc["pinned_photo"].as<const char*>());
+    }
+    if (doc["daily_art_url"].is<const char*>()) {
+        safeCopy(cfg.daily_art_url, sizeof(cfg.daily_art_url), doc["daily_art_url"].as<const char*>());
     }
 
     if (doc["cities"].is<JsonArray>()) {
@@ -441,6 +447,91 @@ void ConfigManager::setLastCleanYday(int yday) {
     Preferences p;
     if (!p.begin(NVS_NS, false)) return;
     p.putInt("cln_day", yday);
+    p.end();
+}
+
+String ConfigManager::getLastDailyArtDate() const {
+    Preferences p;
+    if (!p.begin(NVS_NS, true)) return "";
+    String v = p.getString("art_dt", "");
+    p.end();
+    return v;
+}
+
+void ConfigManager::setLastDailyArtDate(const char* ymd) {
+    Preferences p;
+    if (!p.begin(NVS_NS, false)) return;
+    p.putString("art_dt", ymd ? ymd : "");
+    p.end();
+}
+
+uint8_t ConfigManager::getNewsPage() const {
+    Preferences p;
+    if (!p.begin(NVS_NS, true)) return 0;
+    uint8_t v = p.getUChar("news_pg", 0);
+    p.end();
+    return v;
+}
+void ConfigManager::setNewsPage(uint8_t page) {
+    Preferences p;
+    if (!p.begin(NVS_NS, false)) return;
+    p.putUChar("news_pg", page);
+    p.end();
+}
+
+int8_t ConfigManager::getPanchangDayOffset() const {
+    Preferences p;
+    if (!p.begin(NVS_NS, true)) return 0;
+    int8_t v = p.getChar("panch_off", 0);
+    p.end();
+    return v;
+}
+void ConfigManager::setPanchangDayOffset(int8_t off) {
+    Preferences p;
+    if (!p.begin(NVS_NS, false)) return;
+    p.putChar("panch_off", off);
+    p.end();
+}
+
+uint8_t ConfigManager::getTrendsDayOffset() const {
+    Preferences p;
+    if (!p.begin(NVS_NS, true)) return 0;
+    uint8_t v = p.getUChar("trend_off", 0);
+    p.end();
+    return v;
+}
+void ConfigManager::setTrendsDayOffset(uint8_t off) {
+    Preferences p;
+    if (!p.begin(NVS_NS, false)) return;
+    p.putUChar("trend_off", off);
+    p.end();
+}
+
+uint8_t ConfigManager::getSavedVolume(uint8_t fallback) const {
+    Preferences p;
+    if (!p.begin(NVS_NS, true)) return fallback;
+    uint8_t v = p.getUChar("vol", fallback);
+    p.end();
+    return v;
+}
+void ConfigManager::setSavedVolume(uint8_t vol) {
+    Preferences p;
+    if (!p.begin(NVS_NS, false)) return;
+    p.putUChar("vol", vol);
+    p.end();
+}
+
+uint8_t ConfigManager::getSavedRadioIdx(uint8_t fallback) const {
+    Preferences p;
+    if (!p.begin(NVS_NS, true)) return fallback;
+    uint8_t v = p.getUChar("rad_idx", fallback);
+    p.end();
+    return v;
+}
+void ConfigManager::setSavedRadioIdx(uint8_t idx) {
+    Preferences p;
+    if (!p.begin(NVS_NS, false)) return;
+    p.putUChar("rad_idx", idx);
     p.end();
 }
 

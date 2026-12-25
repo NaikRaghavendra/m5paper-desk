@@ -41,6 +41,10 @@ public:
     void appendTrendSample(uint32_t epoch, const ShtReading& sht, int8_t battPct, bool usbPowered);
     size_t loadTrendsForDay(uint32_t dayStartEpoch, TrendSample* outBuf, size_t maxCount);
 
+    // Daily AI Art metadata (/cache/daily_art.json)
+    bool saveDailyArtMeta(const char* date, const char* title, const char* caption);
+    bool loadDailyArtMeta(String& outDate, String& outTitle, String& outCaption);
+
 private:
     bool _sdAvailable = false;
     uint16_t _wordCount = 0;

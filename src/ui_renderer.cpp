@@ -60,6 +60,7 @@ void UiRenderer::renderCurrentScreen(M5Canvas& cv, const DeviceConfig& cfg,
         case AppView::PHOTO:      renderPhoto(cv, cfg, state, nowTm, store); break;
         case AppView::RADIO:      renderRadio(cv, cfg, state, nowTm); break;
         case AppView::TRENDS:     renderTrends(cv, cfg, state, nowTm, store); break;
+        case AppView::DAILY_ART:  renderDailyArt(cv, cfg, state, nowTm, store); break;
         default:                  renderDashboard(cv, cfg, state, nowTm, weather, news, store); break;
     }
 }
@@ -865,7 +866,7 @@ void UiRenderer::renderPhoto(M5Canvas& cv, const DeviceConfig& cfg,
         idx = (size_t)raw;
     }
 
-    // Full-bleed edge-to-edge Spectra 6 artwork (zero clutter!)
+    // Full-bleed edge-to-edge Spectra 6 artwork (greeting card caption is baked into daily.s6)
     store.renderPhotoToCanvas(cv, photos[idx]);
 
     // Tiny unobtrusive corner badge showing photo index
@@ -1201,6 +1202,36 @@ void UiRenderer::renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
     }
 
     GfxWidgets::drawAppDock(cv, AppView::TRENDS, "Prev Day");
+}
+
+// ============================================================================
+// 10. DAILY AI ART GREETING CARD (Dedicated Full-Bleed Screen + Refresh via C)
+// ============================================================================
+void UiRenderer::renderDailyArt(M5Canvas& cv, const DeviceConfig& cfg,
+                                const RuntimeState& state, const struct tm& nowTm,
+                                ContentStore& store) {
+    PhotoEntry daily;
+    daily.path = "/photos/daily.s6";
+    daily.name = "daily.s6";
+    daily.onSd = false;
+
+    if (store.renderPhotoToCanvas(cv, daily)) {
+        // Subtle right-edge C refresh hint so user knows C regenerates today's art
+        GfxWidgets::drawRightButtonHint(cv, "Refresh");
+        return;
+    }
+
+    drawTopStatusBar(cv, cfg, state, nowTm);
+    GfxWidgets::Rect box = {24, 90, SCREEN_W - 48, 200};
+    cv.drawRoundRect(box.x, box.y, box.w, box.h, 12, S6_BLUE);
+    GfxWidgets::Rect in = box.inset(16, 20);
+    GfxWidgets::drawFittedInRect(cv, in.takeTop(40, 10), "DAILY AI GREETING", S6_BLUE, middle_center);
+    if (strlen(cfg.daily_art_url) < 8) {
+        GfxWidgets::drawWrappedInRect(cv, in, "Set Daily AI Art Service URL in Setup Portal (hold C 2s)", S6_BLACK);
+    } else {
+        GfxWidgets::drawWrappedInRect(cv, in, "Press right-edge button (C) to generate today's greeting card", S6_BLACK);
+    }
+    GfxWidgets::drawAppDock(cv, AppView::DAILY_ART, "Refresh");
 }
 
 // ============================================================================

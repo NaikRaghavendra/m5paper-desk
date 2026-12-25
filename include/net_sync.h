@@ -22,6 +22,8 @@ public:
                                      const struct tm& nowTm);
     bool fetchNewsFeeds(const DeviceConfig& cfg, NewsCache& outCache,
                         const struct tm& nowTm);
+    bool fetchDailyArtIfDue(ConfigManager& cfgMgr, HwManager& hw, ContentStore& store,
+                            const DeviceConfig& cfg, const struct tm& nowTm, bool force = false);
 
     // Full burst sync cycle (auto-connects and disconnects Wi-Fi cleanly)
     bool performBurstSync(ConfigManager& cfgMgr, HwManager& hw, ContentStore& store,

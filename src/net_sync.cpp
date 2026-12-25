@@ -302,6 +302,7 @@ bool NetSync::performBurstSync(ConfigManager& cfgMgr, HwManager& hw, ContentStor
     if (fetchNewsFeeds(cfg, nCache, nowTm)) {
         store.saveNewsCache(nCache);
     }
+    fetchDailyArtIfDue(cfgMgr, hw, store, cfg, nowTm, false);
 
     cfgMgr.setLastSyncEpoch(hw.getEpoch());
 
@@ -309,4 +310,90 @@ bool NetSync::performBurstSync(ConfigManager& cfgMgr, HwManager& hw, ContentStor
         disconnectWifi();
     }
     return true;
+}
+
+static String urlEncodeParam(const char* s) {
+    String out;
+    if (!s) return out;
+    for (size_t i = 0; s[i]; ++i) {
+        char c = s[i];
+        if (isalnum((unsigned char)c) || c == '-' || c == '_') out += c;
+        else if (c == ' ') out += "%20";
+        else { char buf[4]; snprintf(buf, sizeof(buf), "%%%02X", (unsigned char)c); out += buf; }
+    }
+    return out;
+}
+
+bool NetSync::fetchDailyArtIfDue(ConfigManager& cfgMgr, HwManager& hw, ContentStore& store,
+                                 const DeviceConfig& cfg, const struct tm& nowTm, bool force) {
+    (void)hw;
+    if (strlen(cfg.daily_art_url) < 8) return false;
+
+    char ymd[16];
+    snprintf(ymd, sizeof(ymd), "%04d-%02d-%02d", nowTm.tm_year + 1900, nowTm.tm_mon + 1, nowTm.tm_mday);
+    if (!force && cfgMgr.getLastDailyArtDate() == ymd) {
+        return true;
+    }
+
+    String base = String(cfg.daily_art_url);
+    base.trim();
+    if (!base.startsWith("http://") && !base.startsWith("https://")) {
+        base = "http://" + base;
+    }
+    while (base.endsWith("/")) base.remove(base.length() - 1);
+
+    uint8_t ci = cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0;
+    const CityConfig& city = cfg.cities[ci];
+    String qs = "?date=" + String(ymd) +
+                "&city=" + urlEncodeParam(city.name) +
+                "&country=" + urlEncodeParam(city.country) +
+                (force ? "&refresh=1" : "");
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.setTimeout(35000);
+
+    String s6Url = base + "/daily.s6" + qs;
+    Serial.printf("[ART] Fetching %s\n", s6Url.c_str());
+    bool began = s6Url.startsWith("https://") ? http.begin(client, s6Url) : http.begin(s6Url);
+    if (!began) {
+        Serial.println("[ART] http.begin failed");
+        return false;
+    }
+    int code = http.GET();
+    Serial.printf("[ART] HTTP %d\n", code);
+    if (code != 200) { http.end(); return false; }
+
+    int len = http.getSize();
+    const size_t expected = 12 + (SCREEN_W / 2) * SCREEN_H; // 120012 bytes
+    if (len != (int)expected) { http.end(); return false; }
+
+    uint8_t* buf = (uint8_t*)ps_malloc(expected);
+    if (!buf) { http.end(); return false; }
+
+    WiFiClient* stream = http.getStreamPtr();
+    size_t got = 0;
+    uint32_t t0 = millis();
+    while (got < expected && (millis() - t0) < 20000) {
+        size_t avail = stream->available();
+        if (avail) {
+            int r = stream->readBytes(buf + got, min(avail, expected - got));
+            if (r > 0) got += r;
+        } else {
+            delay(5);
+        }
+    }
+    http.end();
+
+    bool ok = false;
+    if (got == expected && memcmp(buf, "S6IM", 4) == 0) {
+        ok = store.saveS6Photo("daily.s6", buf, expected, false);
+        if (ok) {
+            cfgMgr.setLastDailyArtDate(ymd);
+            Serial.printf("[ART] Saved daily.s6 (%s)\n", ymd);
+        }
+    }
+    free(buf);
+    return ok;
 }

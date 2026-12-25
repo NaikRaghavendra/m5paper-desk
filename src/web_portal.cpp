@@ -155,6 +155,7 @@ canvas{max-width:100%;border:1px solid #111;border-radius:8px;background:#fff}
           <div><label>Quiet Hours Start (0-23)</label><input id="qStart" type="number" min="0" max="23"></div>
           <div><label>Quiet Hours End (0-23)</label><input id="qEnd" type="number" min="0" max="23"></div>
           <div><label>SHT40 Temp Offset (°C)</label><input id="shtOff" type="number" step="0.1" min="-10" max="10"></div>
+          <div><label>Daily AI Art Service URL (optional)</label><input id="dailyArtUrl" placeholder="https://your-service.a.run.app"></div>
           <div><label>Options</label>
             <div class="row" style="padding-top:6px">
               <label><input type="checkbox" id="qEnabled" style="width:auto"> Quiet Hours</label>
@@ -296,6 +297,7 @@ function renderConfigForm(){
   document.getElementById('qStart').value=cfg.quiet_start_hour;
   document.getElementById('qEnd').value=cfg.quiet_end_hour;
   document.getElementById('shtOff').value=cfg.sht_temp_offset_c;
+  document.getElementById('dailyArtUrl').value=cfg.daily_art_url||'';
   document.getElementById('qEnabled').checked=!!cfg.quiet_hours_enabled;
   document.getElementById('deepSleep').checked=!!cfg.deep_sleep_on_battery;
   document.getElementById('sndFb').checked=!!cfg.sound_feedback;
@@ -482,6 +484,7 @@ async function saveAllConfig(){
   cfg.quiet_start_hour=parseInt(document.getElementById('qStart').value)||23;
   cfg.quiet_end_hour=parseInt(document.getElementById('qEnd').value)||7;
   cfg.sht_temp_offset_c=parseFloat(document.getElementById('shtOff').value)||0;
+  cfg.daily_art_url=document.getElementById('dailyArtUrl').value.trim();
   cfg.quiet_hours_enabled=document.getElementById('qEnabled').checked;
   cfg.deep_sleep_on_battery=document.getElementById('deepSleep').checked;
   cfg.sound_feedback=document.getElementById('sndFb').checked;

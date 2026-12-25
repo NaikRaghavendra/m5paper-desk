@@ -270,7 +270,7 @@ static void scanPhotoDir(fs::FS& fs, bool isSd, std::vector<PhotoEntry>& list) {
             if (slash >= 0) name = name.substring(slash + 1);
             String low = name;
             low.toLowerCase();
-            if (low.endsWith(".s6") || (isSd && low.endsWith(".png"))) {
+            if ((low.endsWith(".s6") && low != "daily.s6") || (isSd && low.endsWith(".png"))) {
                 list.push_back({fullPath, name, isSd});
             }
         }
@@ -575,4 +575,36 @@ size_t ContentStore::loadTrendsForDay(uint32_t dayStartEpoch, TrendSample* outBu
     }
     f.close();
     return outN;
+}
+
+// ============================================================================
+// Daily AI Art Metadata (/cache/daily_art.json)
+// ============================================================================
+static constexpr const char* DAILY_ART_META_PATH = "/cache/daily_art.json";
+
+bool ContentStore::saveDailyArtMeta(const char* date, const char* title, const char* caption) {
+    JsonDocument doc;
+    doc["date"] = date ? date : "";
+    doc["title"] = title ? title : "";
+    doc["caption"] = caption ? caption : "";
+    File f = LittleFS.open(DAILY_ART_META_PATH, "w");
+    if (!f) return false;
+    serializeJson(doc, f);
+    f.close();
+    return true;
+}
+
+bool ContentStore::loadDailyArtMeta(String& outDate, String& outTitle, String& outCaption) {
+    outDate = ""; outTitle = ""; outCaption = "";
+    if (!LittleFS.exists(DAILY_ART_META_PATH)) return false;
+    File f = LittleFS.open(DAILY_ART_META_PATH, "r");
+    if (!f) return false;
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, f);
+    f.close();
+    if (err) return false;
+    outDate = doc["date"] | "";
+    outTitle = doc["title"] | "";
+    outCaption = doc["caption"] | "";
+    return outTitle.length() > 0 || outCaption.length() > 0;
 }

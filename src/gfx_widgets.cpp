@@ -460,6 +460,13 @@ static void drawMiniAppIcon(M5Canvas& cv, AppView v, int cx, int cy, uint16_t co
             cv.drawLine(cx - 1, cy - 2, cx + 2, cy + 1, col);
             cv.drawLine(cx + 2, cy + 1, cx + 6, cy - 4, col);
             break;
+        case AppView::DAILY_ART:
+            // Greeting card / sparkle frame icon
+            cv.drawRect(cx - 7, cy - 5, 14, 11, col);
+            cv.drawFastVLine(cx + 1, cy - 7, 7, col);
+            cv.drawFastHLine(cx - 2, cy - 4, 7, col);
+            cv.fillCircle(cx - 3, cy + 1, 2, col);
+            break;
         default: break;
     }
 }
@@ -646,8 +653,8 @@ void drawAppDock(M5Canvas& cv, AppView active, const char* actionHint) {
     cv.drawFastHLine(12, yTop, SCREEN_W - 24, S6_BLACK);
 
     const int count = (int)AppView::COUNT;
-    const int spacing = 42;
-    const int startX = (SCREEN_W - (count - 1) * spacing) / 2; // 132..468, centered at 300
+    const int spacing = 38;
+    const int startX = (SCREEN_W - (count - 1) * spacing) / 2; // 110..490, centered at 300
     const int iconY  = yTop + 17;
 
     for (int i = 0; i < count; ++i) {

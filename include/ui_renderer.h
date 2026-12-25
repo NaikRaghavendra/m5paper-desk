@@ -49,6 +49,9 @@ private:
     void renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
                       const RuntimeState& state, const struct tm& nowTm,
                       ContentStore& store);
+    void renderDailyArt(M5Canvas& cv, const DeviceConfig& cfg,
+                        const RuntimeState& state, const struct tm& nowTm,
+                        ContentStore& store);
     void renderConfigPortalOverlay(M5Canvas& cv, const RuntimeState& state);
     void renderBlePhotoOverlay(M5Canvas& cv, const RuntimeState& state);
 };

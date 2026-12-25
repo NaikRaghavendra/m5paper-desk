@@ -57,7 +57,8 @@ enum class AppView : uint8_t {
     PHOTO      = 7,
     RADIO      = 8,
     TRENDS     = 9,
-    COUNT      = 10
+    DAILY_ART  = 10,
+    COUNT      = 11
 };
 
 // Special non-carousel overlays
@@ -145,6 +146,7 @@ struct DeviceConfig {
 
     // Photo frame
     char pinned_photo[48] = ""; // empty = rotate hourly
+    char daily_art_url[128] = ""; // optional Cloud Run base URL for daily AI art
 };
 
 // ============================================================================

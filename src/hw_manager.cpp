@@ -266,6 +266,7 @@ void HwManager::setAppPreviewLed(AppView view) {
         case AppView::PHOTO:      setLeds(190, 0,   255, 45); break; // Purple
         case AppView::RADIO:      setLeds(0,   220, 220, 45); break; // Cyan
         case AppView::TRENDS:     setLeds(255, 40,  140, 45); break; // Magenta
+        case AppView::DAILY_ART:  setLeds(255, 210, 0,   45); break; // Gold
         default:                  ledsOff(); break;
     }
 }

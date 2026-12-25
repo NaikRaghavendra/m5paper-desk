@@ -42,6 +42,18 @@ public:
     void setGitaOffset(int16_t off);
     int16_t getPhotoOffset() const;
     void setPhotoOffset(int16_t off);
+    uint8_t getNewsPage() const;
+    void setNewsPage(uint8_t page);
+    int8_t getPanchangDayOffset() const;
+    void setPanchangDayOffset(int8_t off);
+    uint8_t getTrendsDayOffset() const;
+    void setTrendsDayOffset(uint8_t off);
+    uint8_t getSavedVolume(uint8_t fallback) const;
+    void setSavedVolume(uint8_t vol);
+    uint8_t getSavedRadioIdx(uint8_t fallback) const;
+    void setSavedRadioIdx(uint8_t idx);
+    String getLastDailyArtDate() const;
+    void setLastDailyArtDate(const char* ymd);
 
     // JSON serialization for Web API (excludes secrets)
     String exportConfigJson(const DeviceConfig& cfg) const;
