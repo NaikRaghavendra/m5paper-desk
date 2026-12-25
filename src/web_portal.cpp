@@ -156,6 +156,7 @@ canvas{max-width:100%;border:1px solid #111;border-radius:8px;background:#fff}
           <div><label>Quiet Hours End (0-23)</label><input id="qEnd" type="number" min="0" max="23"></div>
           <div><label>SHT40 Temp Offset (°C)</label><input id="shtOff" type="number" step="0.1" min="-10" max="10"></div>
           <div><label>Daily AI Art Service URL (optional)</label><input id="dailyArtUrl" placeholder="https://your-service.a.run.app"></div>
+          <div><label>Gemini API Key (On-Device NVS: <span id="geminiKeyHint" class="muted">checking...</span>)</label><input id="geminiKey" type="password" autocomplete="off" placeholder="AIza... (leave blank to keep)"></div>
           <div><label>Options</label>
             <div class="row" style="padding-top:6px">
               <label><input type="checkbox" id="qEnabled" style="width:auto"> Quiet Hours</label>
@@ -280,6 +281,7 @@ async function initLoad(){
       `<b>SD Card:</b> ${st.sd?'Mounted':'Not inserted (Using 16MB Internal Flash)'}<br>`+
       `<b>Display Refreshes:</b> ${st.daily_refreshes} today / ${st.total_refreshes} lifetime`;
     if(st.pin_required && !token){showAuth(true);return;}
+    try{const gsr=await api('/api/gemini/status');const gs=await gsr.json();document.getElementById('geminiKeyHint').textContent=gs.hint||'Not set';}catch(e){}
     const cr=await api('/api/config');cfg=await cr.json();
     renderConfigForm();
   }catch(e){}
@@ -485,6 +487,14 @@ async function saveAllConfig(){
   cfg.quiet_end_hour=parseInt(document.getElementById('qEnd').value)||7;
   cfg.sht_temp_offset_c=parseFloat(document.getElementById('shtOff').value)||0;
   cfg.daily_art_url=document.getElementById('dailyArtUrl').value.trim();
+  const gk=document.getElementById('geminiKey').value.trim();
+  if(gk.length>=10){
+    const gr=await api('/api/gemini/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:gk})});
+    if(!gr.ok){toast('Failed to save Gemini key');return;}
+    const gs=await gr.json();
+    document.getElementById('geminiKeyHint').textContent=gs.hint||'Saved';
+    document.getElementById('geminiKey').value='';
+  }
   cfg.quiet_hours_enabled=document.getElementById('qEnabled').checked;
   cfg.deep_sleep_on_battery=document.getElementById('deepSleep').checked;
   cfg.sound_feedback=document.getElementById('sndFb').checked;
@@ -683,6 +693,33 @@ void WebPortal::registerRoutes() {
     _server.on("/api/login", HTTP_POST, [this]() { handleLogin(); });
     _server.on("/api/wifi/scan", HTTP_GET, [this]() { handleWifiScan(); });
     _server.on("/api/wifi/save", HTTP_POST, [this]() { handleSaveWifi(); });
+    _server.on("/api/gemini/status", HTTP_GET, [this]() {
+        touchActivity();
+        if (!isAuthenticated()) { _server.send(401, "application/json", "{\"err\":\"auth\"}"); return; }
+        String k = _cfgMgr->getGeminiApiKey();
+        String hint = "Not set";
+        if (k.length() >= 10) {
+            hint = k.substring(0, 4) + "..." + k.substring(k.length() - 4) + " (len " + String(k.length()) + ")";
+        } else if (k.length() > 0) {
+            hint = "Invalid len " + String(k.length());
+        }
+        _server.send(200, "application/json", "{\"set\":" + String(k.length() >= 10 ? "true" : "false") + ",\"hint\":\"" + hint + "\"}");
+    });
+    _server.on("/api/gemini/save", HTTP_POST, [this]() {
+        touchActivity();
+        if (!isAuthenticated()) { _server.send(401, "application/json", "{\"err\":\"auth\"}"); return; }
+        JsonDocument doc;
+        if (deserializeJson(doc, _server.arg("plain"))) { _server.send(400, "application/json", "{\"err\":\"json\"}"); return; }
+        String k = doc["key"] | "";
+        k.trim();
+        if (k.length() >= 2 && ((k.startsWith("\"") && k.endsWith("\"")) || (k.startsWith("'") && k.endsWith("'")))) {
+            k = k.substring(1, k.length() - 1);
+            k.trim();
+        }
+        bool ok = _cfgMgr->setGeminiApiKey(k);
+        String hint = (k.length() >= 10) ? (k.substring(0, 4) + "..." + k.substring(k.length() - 4) + " (len " + String(k.length()) + ")") : "Not set";
+        _server.send(ok ? 200 : 500, "application/json", ok ? ("{\"ok\":true,\"hint\":\"" + hint + "\"}") : "{\"err\":\"nvs\"}");
+    });
     _server.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
     _server.on("/api/config", HTTP_POST, [this]() { handleSaveConfig(); });
     _server.on("/api/time", HTTP_POST, [this]() { handleSetTime(); });
@@ -868,7 +905,7 @@ void WebPortal::handleUploadPhotoData() {
         }
     } else if (up.status == UPLOAD_FILE_END) {
         if (isAuthenticated() && _uploadBuf && _uploadLen > 12) {
-            _photoUploadOk = _store->saveS6Photo(_uploadFilename, _uploadBuf, _uploadLen, false);
+            _photoUploadOk = _store->saveS6Photo(_uploadFilename, _uploadBuf, _uploadLen, true);
             if (_photoUploadOk) _photoUploaded = true;
         }
     }

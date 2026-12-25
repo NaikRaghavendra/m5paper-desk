@@ -272,4 +272,5 @@ struct RuntimeState {
     char ble_device_name[32] = "";
     char ble_status[48] = "";
     uint8_t ble_progress = 0;
+    char daily_art_err[64] = "";
 };

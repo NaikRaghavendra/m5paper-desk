@@ -55,6 +55,11 @@ public:
     String getLastDailyArtDate() const;
     void setLastDailyArtDate(const char* ymd);
 
+    // Secure Gemini API Key storage (ESP32 NVS, never in plain config.json)
+    bool hasGeminiApiKey() const;
+    String getGeminiApiKey() const;
+    bool setGeminiApiKey(const String& key);
+
     // JSON serialization for Web API (excludes secrets)
     String exportConfigJson(const DeviceConfig& cfg) const;
     bool importConfigJson(const String& jsonStr, DeviceConfig& cfg);

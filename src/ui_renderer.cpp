@@ -1211,11 +1211,7 @@ void UiRenderer::renderDailyArt(M5Canvas& cv, const DeviceConfig& cfg,
                                 const RuntimeState& state, const struct tm& nowTm,
                                 ContentStore& store) {
     PhotoEntry daily;
-    daily.path = "/photos/daily.s6";
-    daily.name = "daily.s6";
-    daily.onSd = false;
-
-    if (store.renderPhotoToCanvas(cv, daily)) {
+    if (store.resolveDailyArt(daily) && store.renderPhotoToCanvas(cv, daily)) {
         // Subtle right-edge C refresh hint so user knows C regenerates today's art
         GfxWidgets::drawRightButtonHint(cv, "Refresh");
         return;
@@ -1227,7 +1223,7 @@ void UiRenderer::renderDailyArt(M5Canvas& cv, const DeviceConfig& cfg,
     GfxWidgets::Rect in = box.inset(16, 20);
     GfxWidgets::drawFittedInRect(cv, in.takeTop(40, 10), "DAILY AI GREETING", S6_BLUE, middle_center);
     if (strlen(cfg.daily_art_url) < 8) {
-        GfxWidgets::drawWrappedInRect(cv, in, "Set Daily AI Art Service URL in Setup Portal (hold C 2s)", S6_BLACK);
+        GfxWidgets::drawWrappedInRect(cv, in, "Set Gemini API Key or Art URL in Setup Portal (hold C 2s), or press C if configured", S6_BLACK);
     } else {
         GfxWidgets::drawWrappedInRect(cv, in, "Press right-edge button (C) to generate today's greeting card", S6_BLACK);
     }

@@ -261,17 +261,38 @@ static void handleActionButtonShort() {
             break;
 
         case AppView::DAILY_ART:
-            if (strlen(g_cfg.daily_art_url) >= 8 && g_cfgMgr.hasWifiCredentials()) {
-                g_hw.setLeds(255, 210, 0, 45);
+            g_state.daily_art_err[0] = '\0';
+            if ((strlen(g_cfg.daily_art_url) >= 8 || g_cfgMgr.hasGeminiApiKey()) &&
+                g_cfgMgr.hasWifiCredentials()) {
+                g_hw.setLeds(255, 210, 0, 45); // Gold while generating
+                bool artOk = false;
                 if (g_net.connectWifi(g_cfgMgr.getWifiSsid(), g_cfgMgr.getWifiPassword(), 10000)) {
                     g_state.wifi_connected = true;
                     struct tm nowTm;
                     g_hw.getLocalTime(nowTm);
-                    g_net.fetchDailyArtIfDue(g_cfgMgr, g_hw, g_store, g_cfg, nowTm, true);
+                    artOk = g_net.fetchDailyArtIfDue(g_cfgMgr, g_hw, g_store, g_cfg, nowTm, true,
+                                                     g_state.daily_art_err, sizeof(g_state.daily_art_err));
                     g_net.disconnectWifi();
                     g_state.wifi_connected = false;
+                } else {
+                    snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err), "Wi-Fi connect failed");
+                }
+                if (artOk) {
+                    g_hw.setLeds(0, 230, 60, 55); // Green = freshly generated!
+                    g_hw.playConfirmChime(g_cfg.sound_feedback);
+                    delay(450);
+                } else {
+                    if (g_state.daily_art_err[0] == '\0') {
+                        snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err), "Generation failed");
+                    }
+                    g_hw.setLeds(255, 20, 20, 55); // Red = failed (showing cached)
+                    g_hw.playTick(g_cfg.sound_feedback, 450, 90);
+                    delay(600);
                 }
                 g_hw.ledsOff();
+            } else {
+                snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err),
+                         g_cfgMgr.hasWifiCredentials() ? "Set Gemini Key in Setup" : "Set Wi-Fi in Setup");
             }
             renderAndFlush(false);
             break;

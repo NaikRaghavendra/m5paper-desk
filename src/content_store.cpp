@@ -18,12 +18,14 @@ fs::FS& ContentStore::openBestDataFs(const char* path) {
 
 bool ContentStore::begin(bool sdAvailable) {
     _sdAvailable = sdAvailable;
-    if (!LittleFS.exists("/cache"))  LittleFS.mkdir("/cache");
-    if (!LittleFS.exists("/photos")) LittleFS.mkdir("/photos");
-    if (!LittleFS.exists("/data"))   LittleFS.mkdir("/data");
+    if (!LittleFS.exists("/cache"))     LittleFS.mkdir("/cache");
+    if (!LittleFS.exists("/photos"))    LittleFS.mkdir("/photos");
+    if (!LittleFS.exists("/daily_art")) LittleFS.mkdir("/daily_art");
+    if (!LittleFS.exists("/data"))      LittleFS.mkdir("/data");
     if (_sdAvailable) {
-        if (!SD.exists("/cache"))  SD.mkdir("/cache");
-        if (!SD.exists("/photos")) SD.mkdir("/photos");
+        if (!SD.exists("/cache"))     SD.mkdir("/cache");
+        if (!SD.exists("/photos"))    SD.mkdir("/photos");
+        if (!SD.exists("/daily_art")) SD.mkdir("/daily_art");
     }
 
     _wordCount = getGermanWordCount();
@@ -288,6 +290,18 @@ std::vector<PhotoEntry> ContentStore::listPhotos() {
     return list;
 }
 
+bool ContentStore::resolveDailyArt(PhotoEntry& outEntry) {
+    if (_sdAvailable && SD.exists("/photos/daily.s6")) {
+        outEntry = {"/photos/daily.s6", "daily.s6", true};
+        return true;
+    }
+    if (LittleFS.exists("/photos/daily.s6")) {
+        outEntry = {"/photos/daily.s6", "daily.s6", false};
+        return true;
+    }
+    return false;
+}
+
 bool ContentStore::renderPhotoToCanvas(M5Canvas& canvas, const PhotoEntry& entry) {
     fs::FS& fs = entry.onSd ? (fs::FS&)SD : (fs::FS&)LittleFS;
     String low = entry.name;
@@ -357,6 +371,86 @@ bool ContentStore::saveS6Photo(const String& filename, const uint8_t* data, size
     f.close();
     Serial.printf("[STORE] Saved photo %s (%u bytes)\n", path.c_str(), (unsigned)written);
     return written == len;
+}
+
+static void enforceDailyArtQuota(fs::FS& fs, bool isSd, const String& keepName) {
+    auto getUsage = [&](uint64_t& used, uint64_t& total) {
+        if (isSd) {
+            used  = SD.usedBytes();
+            total = SD.totalBytes();
+        } else {
+            used  = LittleFS.usedBytes();
+            total = LittleFS.totalBytes();
+        }
+    };
+
+    uint64_t used = 0, total = 0;
+    getUsage(used, total);
+    while (total > 0 && (used * 100ULL > total * 60ULL)) {
+        File dir = fs.open("/daily_art");
+        if (!dir || !dir.isDirectory()) break;
+        String oldestName;
+        String oldestPath;
+        File entry = dir.openNextFile();
+        while (entry) {
+            if (!entry.isDirectory()) {
+                String name = entry.name();
+                int slash = name.lastIndexOf('/');
+                if (slash >= 0) name = name.substring(slash + 1);
+                if (name.endsWith(".s6") && name != keepName) {
+                    if (oldestName.length() == 0 || name < oldestName) {
+                        oldestName = name;
+                        oldestPath = "/daily_art/" + name;
+                    }
+                }
+            }
+            entry = dir.openNextFile();
+        }
+        dir.close();
+        if (oldestPath.length() == 0) break;
+        Serial.printf("[STORE] Usage %llu/%llu (>60%%), pruning oldest %s\n",
+                      (unsigned long long)used, (unsigned long long)total, oldestPath.c_str());
+        if (!fs.remove(oldestPath.c_str())) break;
+        getUsage(used, total);
+    }
+}
+
+bool ContentStore::saveDailyArtGeneration(const String& ymd, uint32_t epoch, const uint8_t* data, size_t len) {
+    if (!data || len < 12 + 100 || memcmp(data, "S6IM", 4) != 0) return false;
+
+    bool useSd = _sdAvailable;
+    fs::FS& fs = useSd ? (fs::FS&)SD : (fs::FS&)LittleFS;
+    if (!fs.exists("/photos"))    fs.mkdir("/photos");
+    if (!fs.exists("/daily_art")) fs.mkdir("/daily_art");
+
+    // Chronological filename (lexicographical order == oldest-first)
+    char arcName[40];
+    if (epoch > 1700000000UL) {
+        snprintf(arcName, sizeof(arcName), "%010lu.s6", (unsigned long)epoch);
+    } else {
+        String cleanYmd = ymd;
+        cleanYmd.replace("-", "");
+        snprintf(arcName, sizeof(arcName), "%s_%08lu.s6", cleanYmd.c_str(), (unsigned long)(millis() & 0xFFFFFFFFUL));
+    }
+
+    // Prune before writing if already above 60% so we have room for the new generation
+    enforceDailyArtQuota(fs, useSd, String(arcName));
+
+    // Save latest active daily.s6
+    bool activeOk = saveS6Photo("daily.s6", data, len, useSd);
+
+    // Save archived generation
+    String arcPath = String("/daily_art/") + arcName;
+    File f = fs.open(arcPath.c_str(), "w");
+    if (f) {
+        size_t written = f.write(data, len);
+        f.close();
+        Serial.printf("[STORE] Archived daily art %s (%u bytes on %s)\n",
+                      arcPath.c_str(), (unsigned)written, useSd ? "SD" : "LittleFS");
+    }
+
+    enforceDailyArtQuota(fs, useSd, String(arcName));
+    return activeOk;
 }
 
 bool ContentStore::deletePhoto(const String& filename) {

@@ -16,6 +16,7 @@ class ContentStore {
 public:
     bool begin(bool sdAvailable);
     void setSdAvailable(bool sdAvailable) { _sdAvailable = sdAvailable; }
+    bool isSdAvailable() const { return _sdAvailable; }
 
     // Offline German -> English dictionary (hourly rotation + manual offset)
     uint16_t getGermanWordCount();
@@ -27,8 +28,10 @@ public:
 
     // Photo Frame (internal LittleFS `/photos/` + optional microSD `/photos/`)
     std::vector<PhotoEntry> listPhotos();
+    bool resolveDailyArt(PhotoEntry& outEntry);
     bool renderPhotoToCanvas(M5Canvas& canvas, const PhotoEntry& entry);
-    bool saveS6Photo(const String& filename, const uint8_t* data, size_t len, bool preferSd = false);
+    bool saveS6Photo(const String& filename, const uint8_t* data, size_t len, bool preferSd = true);
+    bool saveDailyArtGeneration(const String& ymd, uint32_t epoch, const uint8_t* data, size_t len);
     bool deletePhoto(const String& filename);
 
     // Persistent offline cache for Weather & News

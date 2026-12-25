@@ -535,6 +535,29 @@ void ConfigManager::setSavedRadioIdx(uint8_t idx) {
     p.end();
 }
 
+bool ConfigManager::hasGeminiApiKey() const {
+    return getGeminiApiKey().length() >= 10;
+}
+
+String ConfigManager::getGeminiApiKey() const {
+    Preferences p;
+    if (!p.begin(NVS_NS, true)) return "";
+    String v = p.getString("gem_key", "");
+    p.end();
+    return v;
+}
+
+bool ConfigManager::setGeminiApiKey(const String& key) {
+    Preferences p;
+    if (!p.begin(NVS_NS, false)) return false;
+    String trimmed = key;
+    trimmed.trim();
+    if (trimmed.length() == 0) p.remove("gem_key");
+    else p.putString("gem_key", trimmed);
+    p.end();
+    return true;
+}
+
 AppView ConfigManager::getLastView() const {
     Preferences p;
     if (!p.begin(NVS_NS, true)) return AppView::DASHBOARD;
