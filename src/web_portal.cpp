@@ -131,9 +131,6 @@ canvas{max-width:100%;border:1px solid #111;border-radius:8px;background:#fff}
       <div class="card">
         <h2>Clock, Longevity &amp; SHT40 Calibration</h2>
         <div class="grid">
-          <div><label>Clock Style</label>
-            <select id="clockStyle"><option value="0">Digital (Crisp)</option><option value="1">Analog (Bauhaus)</option></select>
-          </div>
           <div><label>Time Format</label>
             <select id="use24h"><option value="1">24-Hour</option><option value="0">12-Hour AM/PM</option></select>
           </div>
@@ -156,7 +153,7 @@ canvas{max-width:100%;border:1px solid #111;border-radius:8px;background:#fff}
           <div><label>Quiet Hours Start (0-23)</label><input id="qStart" type="number" min="0" max="23"></div>
           <div><label>Quiet Hours End (0-23)</label><input id="qEnd" type="number" min="0" max="23"></div>
           <div><label>SHT40 Temp Offset (°C)</label><input id="shtOff" type="number" step="0.1" min="-10" max="10"></div>
-          <div><label>Gemini API Key (On-Device NVS: <span id="geminiKeyHint" class="muted">checking...</span>)</label><input id="geminiKey" type="password" autocomplete="off" placeholder="AIza... (enables Daily AI Art screen)"></div>
+          <div><label>Gemini API Key (On-Device NVS: <span id="geminiKeyHint" class="muted">checking...</span>)</label><input id="geminiKey" type="password" autocomplete="off" placeholder="AIza... or AQ.... (enables Daily AI Art)"></div>
           <div><label>Options</label>
             <div class="row" style="padding-top:6px">
               <label><input type="checkbox" id="qEnabled" style="width:auto"> Quiet Hours</label>
@@ -289,7 +286,6 @@ async function initLoad(){
 
 function renderConfigForm(){
   if(!cfg)return;
-  document.getElementById('clockStyle').value=cfg.clock_style;
   document.getElementById('use24h').value=cfg.use_24h?1:0;
   document.getElementById('dashFooter').value=cfg.dash_footer;
   document.getElementById('tzPosix').value=cfg.tz_posix;
@@ -475,7 +471,6 @@ function delRadio(i){if(cfg.radio_stations.length<=1){toast('Keep at least 1 sta
 async function saveAllConfig(){
   cfg.active_city_1=parseInt(document.getElementById('city1Sel').value);
   cfg.active_city_2=parseInt(document.getElementById('city2Sel').value);
-  cfg.clock_style=parseInt(document.getElementById('clockStyle').value);
   cfg.use_24h=document.getElementById('use24h').value==='1';
   cfg.dash_footer=parseInt(document.getElementById('dashFooter').value);
   cfg.tz_posix=document.getElementById('tzPosix').value.trim();
@@ -718,7 +713,7 @@ void WebPortal::registerRoutes() {
         }
         if (k.length() > 0) {
             if (!ConfigManager::isValidGeminiApiKeyFormat(k)) {
-                _server.send(400, "application/json", "{\"err\":\"Invalid key format (must start with AIza...)\"}");
+                _server.send(400, "application/json", "{\"err\":\"Invalid key format (expected AIza... or AQ....)\"}");
                 return;
             }
             if (WiFi.status() != WL_CONNECTED) {

@@ -96,11 +96,6 @@ struct RadioStationConfig {
     char url[180];
 };
 
-enum class ClockStyle : uint8_t {
-    DIGITAL_FACE = 0,
-    ANALOG_FACE = 1
-};
-
 enum class DashboardFooterMode : uint8_t {
     WORD_AND_GITA    = 0,
     PANCHANG_SUMMARY = 1,
@@ -109,7 +104,6 @@ enum class DashboardFooterMode : uint8_t {
 
 struct DeviceConfig {
     // General & Display
-    ClockStyle clock_style = ClockStyle::DIGITAL_FACE;
     DashboardFooterMode dash_footer = DashboardFooterMode::WORD_AND_GITA;
     bool auto_rotate_apps = false;
     bool use_24h = true;
@@ -245,6 +239,7 @@ struct RuntimeState {
     OverlayMode overlay = OverlayMode::NONE;
     bool wifi_configured = false;
     bool wifi_connected = false;
+    bool last_sync_ok = false;
     bool usb_powered = false;
     int battery_pct = -1;
     int battery_mv = 0;

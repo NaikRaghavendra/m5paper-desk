@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_sntp.h>
+#include <mbedtls/base64.h>
 
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_data_cert_x509_crt_bundle_bin_start");
 
@@ -188,7 +189,7 @@ bool NetSync::fetchSingleRssFeed(const NewsSourceConfig& src, NewsCache& outCach
     WiFiClient plainClient;
     HTTPClient http;
     http.setTimeout(7000);
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
     http.setUserAgent("M5PaperDesk/1.0");
 
     bool began = String(src.url).startsWith("https://")
@@ -203,26 +204,18 @@ bool NetSync::fetchSingleRssFeed(const NewsSourceConfig& src, NewsCache& outCach
         return false;
     }
 
-    // Read at most 28 KB into a bounded buffer to stay heap-safe on huge RSS XML feeds
-    WiFiClient* stream = http.getStreamPtr();
-    String xml;
-    xml.reserve(16384);
-    const size_t kMaxBytes = 28672;
-    uint8_t chunk[512];
-    uint32_t t0 = millis();
-    while (http.connected() && xml.length() < kMaxBytes && (millis() - t0 < 5000)) {
-        size_t avail = stream->available();
-        if (avail > 0) {
-            size_t toRead = min(avail, sizeof(chunk));
-            if (xml.length() + toRead > kMaxBytes) toRead = kMaxBytes - xml.length();
-            int r = stream->readBytes(chunk, toRead);
-            if (r > 0) xml.concat((const char*)chunk, r);
-        } else {
-            delay(10);
-            if (!stream->available() && !http.connected()) break;
-        }
+    // Use HTTPClient::getString() so Transfer-Encoding: chunked from CDNs is decoded cleanly
+    int contentLen = http.getSize();
+    if (contentLen > 262144) {
+        Serial.printf("[NET] RSS %s too large (%d bytes)\n", src.name, contentLen);
+        http.end();
+        return false;
     }
+    String xml = http.getString();
     http.end();
+    if (xml.length() > 32768) {
+        xml.remove(32768);
+    }
 
     size_t added = 0;
     int pos = 0;
@@ -376,16 +369,17 @@ bool NetSync::verifyGeminiApiKey(const String& apiKey, String& errOut) {
     http.addHeader("Content-Type", "application/json");
     http.addHeader("x-goog-api-key", apiKey);
 
-    const char* body = "{\"contents\":[{\"parts\":[{\"text\":\"Reply OK\"}]}],\"generationConfig\":{\"maxOutputTokens\":4}}";
+    const char* body = "{\"contents\":[{\"parts\":[{\"text\":\"OK\"}]}],\"generationConfig\":{\"maxOutputTokens\":256}}";
     int code = http.POST(body);
     String resp = http.getString();
     http.end();
 
     if (code == 200) {
         JsonDocument doc;
-        if (!deserializeJson(doc, resp) && doc["candidates"][0]["content"]["parts"].is<JsonArray>()) {
+        if (!deserializeJson(doc, resp) && doc["candidates"].is<JsonArray>() && doc["candidates"].size() > 0) {
             return true;
         }
+        Serial.printf("[ART-VERIFY] Unexpected 200 body: %.200s\n", resp.c_str());
         errOut = "Unexpected Gemini response";
         return false;
     }
@@ -399,6 +393,363 @@ bool NetSync::verifyGeminiApiKey(const String& apiKey, String& errOut) {
     return false;
 }
 
+static void ditherCanvasToS6(M5Canvas& cv, uint8_t* out) {
+    static const int16_t PAL[6][3] = {
+        {  0,   0,   0}, // 0 Black
+        {255, 255, 255}, // 1 White
+        {245, 220,  20}, // 2 Yellow
+        {210,  35,  35}, // 3 Red
+        { 30,  75, 200}, // 4 Blue
+        { 35, 145,  60}  // 5 Green
+    };
+    memset(out, 0, 12);
+    memcpy(out, "S6IM", 4);
+    out[4] = SCREEN_W & 0xFF; out[5] = SCREEN_W >> 8;
+    out[6] = SCREEN_H & 0xFF; out[7] = SCREEN_H >> 8;
+    out[8] = 4;
+
+    int16_t* errCur = (int16_t*)ps_calloc((SCREEN_W + 2) * 3, sizeof(int16_t));
+    int16_t* errNxt = (int16_t*)ps_calloc((SCREEN_W + 2) * 3, sizeof(int16_t));
+    if (!errCur || !errNxt) {
+        if (errCur) free(errCur);
+        if (errNxt) free(errNxt);
+        size_t pos = 12;
+        for (int y = 0; y < SCREEN_H; ++y) {
+            for (int x = 0; x < SCREEN_W; x += 2) {
+                uint8_t p0 = s6IndexFrom565(cv.readPixel(x, y));
+                uint8_t p1 = s6IndexFrom565(cv.readPixel(x + 1, y));
+                out[pos++] = (uint8_t)((p0 << 4) | p1);
+            }
+        }
+        return;
+    }
+
+    size_t pos = 12;
+    for (int y = 0; y < SCREEN_H; ++y) {
+        memset(errNxt, 0, (SCREEN_W + 2) * 3 * sizeof(int16_t));
+        uint8_t pair = 0;
+        for (int x = 0; x < SCREEN_W; ++x) {
+            uint16_t c = cv.readPixel(x, y);
+            int r = ((c >> 11) & 0x1F) * 255 / 31 + errCur[(x + 1) * 3 + 0];
+            int g = ((c >>  5) & 0x3F) * 255 / 63 + errCur[(x + 1) * 3 + 1];
+            int b = ( c        & 0x1F) * 255 / 31 + errCur[(x + 1) * 3 + 2];
+            r = constrain(r, 0, 255); g = constrain(g, 0, 255); b = constrain(b, 0, 255);
+
+            int best = 0;
+            int bestD = 0x7FFFFFFF;
+            for (int i = 0; i < 6; ++i) {
+                int dr = r - PAL[i][0], dg = g - PAL[i][1], db = b - PAL[i][2];
+                int d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            int er = r - PAL[best][0], eg = g - PAL[best][1], eb = b - PAL[best][2];
+            errCur[(x + 2) * 3 + 0] += (er * 7) / 16;
+            errCur[(x + 2) * 3 + 1] += (eg * 7) / 16;
+            errCur[(x + 2) * 3 + 2] += (eb * 7) / 16;
+            errNxt[(x + 0) * 3 + 0] += (er * 3) / 16;
+            errNxt[(x + 0) * 3 + 1] += (eg * 3) / 16;
+            errNxt[(x + 0) * 3 + 2] += (eb * 3) / 16;
+            errNxt[(x + 1) * 3 + 0] += (er * 5) / 16;
+            errNxt[(x + 1) * 3 + 1] += (eg * 5) / 16;
+            errNxt[(x + 1) * 3 + 2] += (eb * 5) / 16;
+            errNxt[(x + 2) * 3 + 0] += (er * 1) / 16;
+            errNxt[(x + 2) * 3 + 1] += (eg * 1) / 16;
+            errNxt[(x + 2) * 3 + 2] += (eb * 1) / 16;
+
+            if ((x & 1) == 0) pair = (uint8_t)(best << 4);
+            else out[pos++] = (uint8_t)(pair | best);
+        }
+        int16_t* tmp = errCur; errCur = errNxt; errNxt = tmp;
+    }
+    free(errCur);
+    free(errNxt);
+}
+
+static bool tryGenerateImageModelOnDevice(ConfigManager& cfgMgr, ContentStore& store,
+                                          const String& apiKey, const char* ymd,
+                                          const CityConfig& city, bool force) {
+    String prompt = "Create a vivid, high-contrast 3:2 landscape greeting card illustration for Date=" + String(ymd) +
+                    ", City=" + String(city.name) + ", Country=" + String(city.country) +
+                    ". Depict today's specific festival, holiday, or seasonal moment (for example on Dec 25: a glowing decorated Christmas tree, ornaments, gifts, and snow). "
+                    "Use bold e-ink friendly colors (red, yellow, green, blue, black, white) and blend a short warm greeting smoothly into the open sky with no box behind the text. "
+                    "Do NOT include the city or country name in the greeting text.";
+    if (force) prompt += " Variation seed=" + String((unsigned long)esp_random()) + ".";
+
+    JsonDocument reqDoc;
+    reqDoc["contents"][0]["parts"][0]["text"] = prompt;
+    reqDoc["generationConfig"]["responseModalities"][0] = "IMAGE";
+    String reqBody;
+    serializeJson(reqDoc, reqBody);
+
+    WiFiClientSecure client;
+    client.setCACertBundle(rootca_crt_bundle_start);
+    HTTPClient http;
+    http.setTimeout(30000);
+    const char* urls[2] = {
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image-preview:generateContent"
+    };
+    int code = -1;
+    String resp;
+    for (int u = 0; u < 2; ++u) {
+        Serial.printf("[ART-IMG] Trying %s...\n", urls[u]);
+        if (!http.begin(client, urls[u])) continue;
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("x-goog-api-key", apiKey);
+        code = http.POST(reqBody);
+        Serial.printf("[ART-IMG] HTTP %d\n", code);
+        if (code == 200) {
+            resp = http.getString();
+            http.end();
+            break;
+        }
+        http.end();
+        if (code != 404) return false;
+    }
+    if (code != 200) return false;
+
+    int dPos = resp.indexOf("\"data\"");
+    if (dPos < 0) return false;
+    int q1 = resp.indexOf('"', resp.indexOf(':', dPos) + 1);
+    int q2 = (q1 >= 0) ? resp.indexOf('"', q1 + 1) : -1;
+    if (q1 < 0 || q2 <= q1 + 64) return false;
+
+    String b64 = resp.substring(q1 + 1, q2);
+    resp = String();
+
+    size_t maxDec = (b64.length() * 3) / 4 + 8;
+    uint8_t* imgBuf = (uint8_t*)ps_malloc(maxDec);
+    if (!imgBuf) return false;
+    size_t imgLen = 0;
+    int brc = mbedtls_base64_decode(imgBuf, maxDec, &imgLen, (const unsigned char*)b64.c_str(), b64.length());
+    b64 = String();
+    if (brc != 0 || imgLen < 128) {
+        free(imgBuf);
+        return false;
+    }
+
+    M5Canvas cv(&M5.Display);
+    cv.setPsram(true);
+    cv.setColorDepth(16);
+    if (!cv.createSprite(SCREEN_W, SCREEN_H)) { free(imgBuf); return false; }
+    cv.fillSprite(S6_WHITE);
+
+    bool isPng = (imgLen > 24 && imgBuf[0] == 0x89 && imgBuf[1] == 0x50);
+    bool drawn = false;
+    if (isPng) {
+        uint32_t pw = ((uint32_t)imgBuf[16] << 24) | ((uint32_t)imgBuf[17] << 16) | ((uint32_t)imgBuf[18] << 8) | imgBuf[19];
+        uint32_t ph = ((uint32_t)imgBuf[20] << 24) | ((uint32_t)imgBuf[21] << 16) | ((uint32_t)imgBuf[22] << 8) | imgBuf[23];
+        float sc = (pw > 0 && ph > 0) ? max((float)SCREEN_W / (float)pw, (float)SCREEN_H / (float)ph) : 1.0f;
+        drawn = cv.drawPng(imgBuf, imgLen, SCREEN_W / 2, SCREEN_H / 2, SCREEN_W, SCREEN_H, 0, 0, sc, sc, datum_t::middle_center);
+    } else {
+        drawn = cv.drawJpg(imgBuf, imgLen, 0, 0, SCREEN_W, SCREEN_H, 0, 0, 0.0f, 0.0f, datum_t::top_left);
+    }
+    free(imgBuf);
+
+    bool saved = false;
+    if (drawn) {
+        const size_t totalBytes = 12 + (SCREEN_W / 2) * SCREEN_H;
+        uint8_t* out = (uint8_t*)ps_malloc(totalBytes);
+        if (out) {
+            ditherCanvasToS6(cv, out);
+            saved = store.saveDailyArtGeneration(ymd, (uint32_t)time(nullptr), out, totalBytes);
+            if (saved) cfgMgr.setLastDailyArtDate(ymd);
+            free(out);
+        }
+    }
+    cv.deleteSprite();
+    return saved;
+}
+
+static void drawDitheredSky(M5Canvas& cv, uint16_t topCol, uint16_t botCol, int hLimit = SCREEN_H) {
+    static const uint8_t bayer4[4][4] = {
+        { 0,  8,  2, 10},
+        {12,  4, 14,  6},
+        { 3, 11,  1,  9},
+        {15,  7, 13,  5}
+    };
+    for (int y = 0; y < hLimit; ++y) {
+        int t = (y * 16) / max(1, hLimit);
+        for (int x = 0; x < SCREEN_W; ++x) {
+            cv.drawPixel(x, y, (t > bayer4[y & 3][x & 3]) ? botCol : topCol);
+        }
+    }
+}
+
+static void drawStarBurst(M5Canvas& cv, int cx, int cy, int ro, int ri, int n, uint16_t col) {
+    for (int i = 0; i < n * 2; ++i) {
+        float a0 = (float)i * 3.14159265f / (float)n - 1.5707963f;
+        float a1 = (float)(i + 1) * 3.14159265f / (float)n - 1.5707963f;
+        int r0 = (i % 2 == 0) ? ro : ri;
+        int r1 = (i % 2 == 0) ? ri : ro;
+        cv.fillTriangle(cx, cy,
+                        cx + (int)roundf(cosf(a0) * r0), cy + (int)roundf(sinf(a0) * r0),
+                        cx + (int)roundf(cosf(a1) * r1), cy + (int)roundf(sinf(a1) * r1), col);
+    }
+}
+
+static void drawGreetingText(M5Canvas& cv, const char* title, const char* sub,
+                             int cx, int ty, uint16_t col, uint16_t haloCol) {
+    if (title && title[0]) {
+        cv.setFont(&fonts::FreeSerifBold24pt7b);
+        if (cv.textWidth(title) > 540) cv.setFont(&fonts::FreeSerifBold18pt7b);
+        cv.setTextDatum(middle_center);
+        cv.setTextColor(haloCol);
+        for (int dx = -2; dx <= 2; ++dx)
+            for (int dy = -2; dy <= 2; ++dy)
+                if (dx || dy) cv.drawString(title, cx + dx, ty + dy);
+        cv.setTextColor(col);
+        cv.drawString(title, cx, ty);
+    }
+    if (sub && sub[0]) {
+        cv.setFont(&fonts::FreeSansBold12pt7b);
+        if (cv.textWidth(sub) > 540) cv.setFont(&fonts::FreeSansBold9pt7b);
+        cv.setTextDatum(middle_center);
+        cv.setTextColor(haloCol);
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                if (dx || dy) cv.drawString(sub, cx + dx, ty + 34 + dy);
+        cv.setTextColor(col);
+        cv.drawString(sub, cx, ty + 34);
+    }
+}
+
+static void renderCuratedScene(M5Canvas& cv, const JsonDocument& artDoc, uint32_t seed) {
+    const char* scene = artDoc["scene"] | "sunrise";
+    uint16_t sky1   = s6ColorFromName(artDoc["sky"] | "blue");
+    uint16_t sky2   = s6ColorFromName(artDoc["sky2"] | "white");
+    uint16_t ground = s6ColorFromName(artDoc["ground"] | "green");
+    uint16_t accent = s6ColorFromName(artDoc["accent"] | "red");
+    const char* title = artDoc["title"] | "Warm Wishes";
+    const char* sub   = artDoc["subtitle"] | "";
+
+    uint32_t rng = seed | 1U;
+    auto rnd = [&](int mod) -> int {
+        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+        return (int)(rng % (uint32_t)max(1, mod));
+    };
+
+    if (strcmp(scene, "christmas") == 0) {
+        drawDitheredSky(cv, S6_BLUE, S6_BLACK, 320);
+        for (int i = 0; i < 65; ++i) {
+            int sx = rnd(SCREEN_W), sy = rnd(295);
+            cv.fillCircle(sx, sy, (i % 5 == 0) ? 2 : 1, S6_WHITE);
+        }
+        cv.fillEllipse(150, 395, 260, 95, S6_WHITE);
+        cv.fillEllipse(470, 405, 260, 105, S6_WHITE);
+        cv.drawEllipse(150, 395, 260, 95, S6_BLUE);
+        cv.drawEllipse(470, 405, 260, 105, S6_BLUE);
+
+        int tx = 415;
+        cv.fillRect(tx - 16, 315, 32, 48, S6_BLACK);
+        cv.fillTriangle(tx, 200, tx - 110, 325, tx + 110, 325, S6_GREEN);
+        cv.fillTriangle(tx, 155, tx - 88,  265, tx + 88,  265, S6_GREEN);
+        cv.fillTriangle(tx, 118, tx - 64,  210, tx + 64,  210, S6_GREEN);
+        cv.fillTriangle(tx,  86, tx - 40,  156, tx + 40,  156, S6_GREEN);
+        drawStarBurst(cv, tx, 78, 22, 9, 5, S6_YELLOW);
+        const uint16_t ornCols[3] = {S6_RED, S6_YELLOW, S6_WHITE};
+        const int ox[11] = {-12, 16, -28, 8, 30, -45, -8, 26, 48, -66, 62};
+        const int oy[11] = {136, 144, 184, 178, 192, 236, 228, 242, 248, 294, 298};
+        for (int i = 0; i < 11; ++i) {
+            int jx = ox[i] + rnd(7) - 3;
+            cv.fillCircle(tx + jx, oy[i], 6, ornCols[i % 3]);
+            cv.drawCircle(tx + jx, oy[i], 6, S6_BLACK);
+        }
+        cv.fillRect(tx - 82, 332, 44, 34, S6_RED);
+        cv.drawRect(tx - 82, 332, 44, 34, S6_BLACK);
+        cv.fillRect(tx - 63, 332, 6, 34, S6_YELLOW);
+        cv.fillRect(tx - 82, 346, 44, 6, S6_YELLOW);
+
+        cv.fillRect(tx + 34, 338, 38, 28, S6_BLUE);
+        cv.drawRect(tx + 34, 338, 38, 28, S6_BLACK);
+        cv.fillRect(tx + 50, 338, 6, 28, S6_WHITE);
+        cv.fillRect(tx + 34, 349, 38, 6, S6_WHITE);
+
+        cv.fillCircle(135, 324, 30, S6_WHITE); cv.drawCircle(135, 324, 30, S6_BLACK);
+        cv.fillCircle(135, 280, 22, S6_WHITE); cv.drawCircle(135, 280, 22, S6_BLACK);
+        cv.fillCircle(135, 246, 15, S6_WHITE); cv.drawCircle(135, 246, 15, S6_BLACK);
+        cv.fillRect(118, 230, 34, 4, S6_BLACK);
+        cv.fillRect(123, 212, 24, 18, S6_BLACK);
+        cv.fillRect(123, 226, 24, 4, S6_RED);
+        cv.fillRect(116, 260, 38, 6, S6_RED);
+        cv.fillTriangle(135, 245, 135, 250, 150, 247, S6_RED);
+
+        drawGreetingText(cv, title, sub, 175, 76, S6_WHITE, S6_BLACK);
+    } else if (strcmp(scene, "diwali") == 0) {
+        drawDitheredSky(cv, S6_BLACK, S6_BLUE, SCREEN_H);
+        for (int i = 0; i < 45; ++i) drawStarBurst(cv, rnd(SCREEN_W), rnd(180), 4, 2, 4, S6_YELLOW);
+        for (int lx : {90, 510}) {
+            cv.drawFastVLine(lx, 0, 55, S6_YELLOW);
+            cv.fillRoundRect(lx - 18, 55, 36, 48, 8, S6_RED);
+            cv.fillRect(lx - 10, 65, 20, 28, S6_YELLOW);
+            cv.drawRoundRect(lx - 18, 55, 36, 48, 8, S6_BLACK);
+        }
+        drawStarBurst(cv, 300, 315, 95, 55, 12, S6_RED);
+        drawStarBurst(cv, 300, 315, 68, 38, 12, S6_YELLOW);
+        cv.fillCircle(300, 315, 32, S6_GREEN);
+        cv.fillArc(300, 275, 85, 0, 0, 180, S6_RED);
+        cv.fillEllipse(300, 275, 85, 14, S6_YELLOW);
+        cv.fillTriangle(300, 195, 282, 265, 318, 265, S6_YELLOW);
+        cv.fillTriangle(300, 220, 290, 265, 310, 265, S6_RED);
+        drawGreetingText(cv, title, sub, 300, 72, S6_YELLOW, S6_BLACK);
+    } else if (strcmp(scene, "eid") == 0) {
+        drawDitheredSky(cv, S6_BLACK, S6_BLUE, 340);
+        for (int i = 0; i < 40; ++i) cv.fillCircle(rnd(SCREEN_W), rnd(220), (i % 4 == 0) ? 2 : 1, S6_YELLOW);
+        cv.fillCircle(460, 110, 38, S6_YELLOW);
+        cv.fillCircle(478, 100, 34, S6_BLACK);
+        drawStarBurst(cv, 515, 95, 10, 4, 5, S6_YELLOW);
+        cv.fillRect(0, 320, SCREEN_W, 80, S6_BLACK);
+        cv.fillCircle(300, 290, 65, S6_BLACK);
+        cv.fillTriangle(300, 200, 285, 232, 315, 232, S6_BLACK);
+        cv.fillRect(190, 230, 18, 90, S6_BLACK);
+        cv.fillRect(392, 230, 18, 90, S6_BLACK);
+        cv.fillTriangle(199, 205, 188, 230, 210, 230, S6_YELLOW);
+        cv.fillTriangle(401, 205, 390, 230, 412, 230, S6_YELLOW);
+        drawGreetingText(cv, title, sub, 230, 90, S6_WHITE, S6_BLACK);
+    } else if (strcmp(scene, "new_year") == 0) {
+        drawDitheredSky(cv, S6_BLACK, S6_BLUE, 330);
+        const uint16_t fwCols[3] = {S6_YELLOW, S6_RED, S6_GREEN};
+        const int fwx[3] = {120, 470, 310};
+        const int fwy[3] = {140, 130, 210};
+        for (int k = 0; k < 3; ++k) {
+            drawStarBurst(cv, fwx[k], fwy[k], 58, 12, 12, fwCols[k]);
+            for (int r = 0; r < 16; ++r) {
+                float a = r * 0.3927f;
+                cv.fillCircle(fwx[k] + (int)(cosf(a) * 68), fwy[k] + (int)(sinf(a) * 68), 3, S6_WHITE);
+            }
+        }
+        cv.fillRect(0, 330, SCREEN_W, 70, S6_BLACK);
+        drawGreetingText(cv, title, sub, 300, 72, S6_YELLOW, S6_BLACK);
+    } else if (strcmp(scene, "holi") == 0) {
+        drawDitheredSky(cv, S6_WHITE, S6_YELLOW, SCREEN_H);
+        const uint16_t hCols[4] = {S6_RED, S6_BLUE, S6_GREEN, S6_YELLOW};
+        for (int i = 0; i < 18; ++i) {
+            uint16_t c = hCols[i % 4];
+            int px = 50 + rnd(500), py = 140 + rnd(220), pr = 22 + rnd(36);
+            cv.fillCircle(px, py, pr, c);
+            for (int d = 0; d < 6; ++d) cv.fillCircle(px + rnd(80) - 40, py + rnd(80) - 40, 4 + rnd(6), c);
+        }
+        drawGreetingText(cv, title, sub, 300, 78, S6_BLACK, S6_WHITE);
+    } else {
+        drawDitheredSky(cv, sky1, sky2, 260);
+        cv.fillCircle(300, 230, 56, S6_YELLOW);
+        cv.drawCircle(300, 230, 56, S6_RED);
+        cv.fillEllipse(140, 290, 220, 70, ground);
+        cv.fillEllipse(460, 295, 230, 75, ground);
+        cv.fillRect(0, 285, SCREEN_W, 115, S6_BLUE);
+        for (int ry = 300; ry < 390; ry += 18) {
+            int rw = 160 - (ry - 300);
+            cv.fillRect(300 - rw / 2, ry, rw, 5, S6_YELLOW);
+        }
+        for (int bx : {120, 165, 440}) {
+            cv.drawArc(bx, 140, 14, 12, 200, 340, S6_BLACK);
+            cv.drawArc(bx + 22, 140, 14, 12, 200, 340, S6_BLACK);
+        }
+        (void)accent;
+        drawGreetingText(cv, title, sub, 300, 76, S6_BLACK, S6_WHITE);
+    }
+}
+
 bool NetSync::generateDailyArtOnDevice(ConfigManager& cfgMgr, ContentStore& store,
                                        const DeviceConfig& cfg, const char* ymd, bool force,
                                        char* errOut, size_t errSz) {
@@ -406,40 +757,31 @@ bool NetSync::generateDailyArtOnDevice(ConfigManager& cfgMgr, ContentStore& stor
         if (errOut && errSz > 0) { snprintf(errOut, errSz, "%s", msg); }
     };
     String apiKey = cfgMgr.getGeminiApiKey();
-    if (apiKey.length() < 10) { setErr("No Gemini key in NVS"); return false; }
+    if (!ConfigManager::isValidGeminiApiKeyFormat(apiKey)) {
+        setErr("No Gemini key in NVS");
+        return false;
+    }
 
     uint8_t ci = cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0;
     const CityConfig& city = cfg.cities[ci];
 
-    static const char* STYLES[8] = {
-        "Festive Mandala & Diya Radiance: concentric rings, starbursts, glowing flames, ornate corner borders",
-        "Layered Paper-Cut Landscape: dithered sky gradient (bg->bg2), overlapping mountain polygons, rising sun/moon, birds, foreground silhouette",
-        "Botanical Woodblock Print: stylized lotus/marigold blossoms (stars & arcs), flowing wave stems, leaf polygons, stippled dots",
-        "Heritage Archway & Hanging Lanterns: temple/palace archways, pillars, hanging glowing lanterns, festive bunting, warm sky gradient",
-        "Celestial Night Sky: deep blue-to-black dithered sky, crescent moon (overlapping circles), twinkling stars & dot constellations",
-        "Folk Geometric Tapestry (Madhubani/Warli inspired): framed borders, rhythmic triangles/polys/rings, vibrant high-contrast motifs",
-        "Sunrise Reflections Over Water: warm dithered sky gradient, shoreline polygon silhouette, shimmering horizontal wave ripples",
-        "Bold Modernist Greeting Poster: dynamic asymmetric blocks, sweeping arcs, radiating starburst, crisp serif/sans typography"
-    };
-    const char* styleDesc = STYLES[esp_random() % 8];
-
-    String prompt = "Design a rich, detailed 600x400 e-ink greeting-card illustration for Date=" + String(ymd) +
-                    ", City=" + String(city.name) + ", Country=" + String(city.country) +
-                    ". Celebrate today's local festival, cultural moment, or season. "
-                    "Art direction: " + String(styleDesc) + ". ";
-    if (force) {
-        prompt += "Variation seed=" + String((unsigned long)esp_random()) + " (create a distinct, fresh composition). ";
+    if (tryGenerateImageModelOnDevice(cfgMgr, store, apiKey, ymd, city, force)) {
+        if (errOut && errSz > 0) errOut[0] = '\0';
+        Serial.printf("[ART-IMG] Saved image-model daily.s6 (%s)\n", ymd);
+        return true;
     }
-    prompt += "Return ONLY JSON: {\"bg\":\"color\",\"bg2\":\"optional bottom gradient color\","
-              "\"shapes\":[{\"t\":\"rect|rrect|circle|ellipse|tri|line|arc|ring|star|poly|dots|wave\","
-              "\"x\":0,\"y\":0,\"w\":0,\"h\":0,\"r\":0,\"rx\":0,\"ry\":0,"
-              "\"x1\":0,\"y1\":0,\"x2\":0,\"y2\":0,\"x3\":0,\"y3\":0,"
-              "\"a0\":0,\"a1\":180,\"ri\":0,\"n\":8,\"amp\":10,\"freq\":3,"
-              "\"pts\":[[0,0]],\"c\":\"color\"}],"
-              "\"texts\":[{\"s\":\"SHORT GREETING\",\"x\":300,\"y\":50,\"sz\":18,\"font\":\"serif|sans\",\"c\":\"white\",\"halo\":\"black\"}]}. "
-              "Colors ONLY: black, white, yellow, red, blue, green. "
-              "Use 35-55 layered shapes (background gradient bg->bg2, mid-ground scenery/polys, intricate focal stars/rings/waves, delicate dot accents) "
-              "+ 1-2 short festive text lines placed cleanly over open sky/background with NO box behind text. Keep coordinates inside 0..600 x 0..400.";
+
+    String prompt = "For Date=" + String(ymd) + ", City=" + String(city.name) + ", Country=" + String(city.country) +
+                    " (use location ONLY as context for local festivals/season; do NOT mention the city or country name in title or subtitle), "
+                    "pick the most fitting greeting-card scene. "
+                    "Return ONLY JSON: {\"scene\":\"christmas|diwali|eid|new_year|holi|sunrise\","
+                    "\"sky\":\"blue|black|yellow|red|white\",\"sky2\":\"white|blue|yellow|red|black\","
+                    "\"ground\":\"green|white|yellow|black\",\"accent\":\"red|yellow|blue|green\","
+                    "\"title\":\"Short Festive Greeting (2-4 words, no city name)\","
+                    "\"subtitle\":\"Warm 3-6 word subtitle (no city name)\"}.";
+    if (force) {
+        prompt += " Variation seed=" + String((unsigned long)esp_random()) + ".";
+    }
 
     JsonDocument reqDoc;
     JsonArray contents = reqDoc["contents"].to<JsonArray>();
@@ -538,130 +880,7 @@ bool NetSync::generateDailyArtOnDevice(ConfigManager& cfgMgr, ContentStore& stor
     cv.setColorDepth(16);
     if (!cv.createSprite(SCREEN_W, SCREEN_H)) { setErr("PSRAM sprite failed"); return false; }
 
-    uint16_t bg1 = s6ColorFromName(artDoc["bg"] | "blue");
-    if (artDoc["bg2"].is<const char*>()) {
-        uint16_t bg2 = s6ColorFromName(artDoc["bg2"] | "white");
-        static const uint8_t bayer4[4][4] = {
-            { 0,  8,  2, 10},
-            {12,  4, 14,  6},
-            { 3, 11,  1,  9},
-            {15,  7, 13,  5}
-        };
-        for (int y = 0; y < SCREEN_H; ++y) {
-            int t = (y * 16) / SCREEN_H; // 0..15
-            for (int x = 0; x < SCREEN_W; ++x) {
-                cv.drawPixel(x, y, (t > bayer4[y & 3][x & 3]) ? bg2 : bg1);
-            }
-        }
-    } else {
-        cv.fillSprite(bg1);
-    }
-
-    JsonArray shapes = artDoc["shapes"].as<JsonArray>();
-    for (JsonObject s : shapes) {
-        const char* t = s["t"] | "";
-        uint16_t col = s6ColorFromName(s["c"] | "black");
-        if (strcmp(t, "rect") == 0) {
-            cv.fillRect(s["x"] | 0, s["y"] | 0, s["w"] | 10, s["h"] | 10, col);
-        } else if (strcmp(t, "rrect") == 0) {
-            cv.fillRoundRect(s["x"] | 0, s["y"] | 0, s["w"] | 10, s["h"] | 10, s["r"] | 6, col);
-        } else if (strcmp(t, "circle") == 0) {
-            cv.fillCircle(s["x"] | 0, s["y"] | 0, s["r"] | 10, col);
-        } else if (strcmp(t, "ellipse") == 0) {
-            cv.fillEllipse(s["x"] | 0, s["y"] | 0, s["rx"] | 12, s["ry"] | 8, col);
-        } else if (strcmp(t, "tri") == 0) {
-            cv.fillTriangle(s["x1"] | 0, s["y1"] | 0, s["x2"] | 0, s["y2"] | 0, s["x3"] | 0, s["y3"] | 0, col);
-        } else if (strcmp(t, "line") == 0) {
-            cv.drawWideLine(s["x1"] | 0, s["y1"] | 0, s["x2"] | 0, s["y2"] | 0, (float)(s["r"] | 3), col);
-        } else if (strcmp(t, "arc") == 0) {
-            cv.fillArc(s["x"] | 0, s["y"] | 0, s["r"] | 20, s["ri"] | 10,
-                       (float)(s["a0"] | 0), (float)(s["a1"] | 180), col);
-        } else if (strcmp(t, "ring") == 0) {
-            int r = s["r"] | 24;
-            int w = s["w"] | 4;
-            int ri = (s["ri"].is<int>()) ? (int)(s["ri"] | 0) : max(0, r - w);
-            cv.fillArc(s["x"] | 0, s["y"] | 0, r, ri, 0.0f, 360.0f, col);
-        } else if (strcmp(t, "star") == 0) {
-            int cx = s["x"] | 300, cy = s["y"] | 200;
-            int ro = s["r"] | 30;
-            int ri = s["ri"] | (ro / 2);
-            int n  = constrain((int)(s["n"] | 8), 3, 24);
-            for (int i = 0; i < n * 2; ++i) {
-                float a0 = (float)i * 3.14159265f / (float)n - 1.5707963f;
-                float a1 = (float)(i + 1) * 3.14159265f / (float)n - 1.5707963f;
-                int r0 = (i % 2 == 0) ? ro : ri;
-                int r1 = (i % 2 == 0) ? ri : ro;
-                cv.fillTriangle(cx, cy,
-                                cx + (int)roundf(cosf(a0) * r0), cy + (int)roundf(sinf(a0) * r0),
-                                cx + (int)roundf(cosf(a1) * r1), cy + (int)roundf(sinf(a1) * r1), col);
-            }
-        } else if (strcmp(t, "poly") == 0) {
-            JsonArray pts = s["pts"].as<JsonArray>();
-            int cnt = pts.size();
-            if (cnt >= 3) {
-                int x0 = pts[0][0] | 0, y0 = pts[0][1] | 0;
-                for (int i = 1; i + 1 < cnt; ++i) {
-                    int x1 = pts[i][0] | 0,     y1 = pts[i][1] | 0;
-                    int x2 = pts[i + 1][0] | 0, y2 = pts[i + 1][1] | 0;
-                    cv.fillTriangle(x0, y0, x1, y1, x2, y2, col);
-                }
-            }
-        } else if (strcmp(t, "dots") == 0) {
-            int bx = s["x"] | 0, by = s["y"] | 0;
-            int bw = max(1, (int)(s["w"] | 100)), bh = max(1, (int)(s["h"] | 60));
-            int dr = constrain((int)(s["r"] | 2), 1, 10);
-            int dn = constrain((int)(s["n"] | 18), 1, 60);
-            uint32_t rng = (uint32_t)(bx * 73856093 ^ by * 19349663 ^ dn * 83492791) | 1U;
-            for (int i = 0; i < dn; ++i) {
-                rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-                int dx = bx + (int)(rng % (uint32_t)bw);
-                rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-                int dy = by + (int)(rng % (uint32_t)bh);
-                cv.fillCircle(dx, dy, dr, col);
-            }
-        } else if (strcmp(t, "wave") == 0) {
-            int wx = s["x"] | 0, wy = s["y"] | 200;
-            int ww = max(10, (int)(s["w"] | 600));
-            int amp = s["amp"] | 10;
-            int freq = max(1, (int)(s["freq"] | 3));
-            float th = (float)(s["r"] | 3);
-            const int steps = 24;
-            int px = wx, py = wy;
-            for (int i = 1; i <= steps; ++i) {
-                int nx = wx + (ww * i) / steps;
-                int ny = wy + (int)roundf(sinf((float)i * 6.2831853f * (float)freq / (float)steps) * (float)amp);
-                cv.drawWideLine(px, py, nx, ny, th, col);
-                px = nx; py = ny;
-            }
-        }
-    }
-
-    JsonArray texts = artDoc["texts"].as<JsonArray>();
-    for (JsonObject tx : texts) {
-        const char* str = tx["s"] | "";
-        if (!str[0]) continue;
-        int x = tx["x"] | 300;
-        int y = tx["y"] | 50;
-        int sz = tx["sz"] | 12;
-        bool useSerif = (strcmp(tx["font"] | "sans", "serif") == 0);
-        uint16_t col = s6ColorFromName(tx["c"] | "white");
-        const lgfx::IFont* f = useSerif ? (const lgfx::IFont*)&fonts::FreeSerifBold12pt7b
-                                        : (const lgfx::IFont*)&fonts::FreeSansBold12pt7b;
-        if (sz >= 22)      f = useSerif ? (const lgfx::IFont*)&fonts::FreeSerifBold24pt7b : (const lgfx::IFont*)&fonts::FreeSansBold24pt7b;
-        else if (sz >= 16) f = useSerif ? (const lgfx::IFont*)&fonts::FreeSerifBold18pt7b : (const lgfx::IFont*)&fonts::FreeSansBold18pt7b;
-        else if (sz <= 10) f = useSerif ? (const lgfx::IFont*)&fonts::FreeSerifBold9pt7b  : (const lgfx::IFont*)&fonts::FreeSansBold9pt7b;
-        cv.setFont(f);
-        cv.setTextDatum(middle_center);
-        if (tx["halo"].is<const char*>()) {
-            uint16_t hcol = s6ColorFromName(tx["halo"]);
-            cv.setTextColor(hcol);
-            for (int dx = -1; dx <= 1; ++dx)
-                for (int dy = -1; dy <= 1; ++dy)
-                    if (dx || dy) cv.drawString(str, x + dx, y + dy);
-        }
-        cv.setTextColor(col);
-        cv.drawString(str, x, y);
-    }
+    renderCuratedScene(cv, artDoc, (uint32_t)esp_random());
 
     const size_t totalBytes = 12 + (SCREEN_W / 2) * SCREEN_H;
     uint8_t* out = (uint8_t*)ps_malloc(totalBytes);

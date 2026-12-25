@@ -128,11 +128,11 @@ void drawAnalogClock(M5Canvas& cv, int cx, int cy, int radius, int hour, int min
         }
     }
 
-    // Hour hand (thick Blue)
+    // Hour hand (slim Black)
     float hrAng = (((hour % 12) + minute / 60.0f) * 30.0f - 90.0f) * (float)M_PI / 180.0f;
     int hx = cx + (int)(cosf(hrAng) * (radius * 0.54f));
     int hy = cy + (int)(sinf(hrAng) * (radius * 0.54f));
-    cv.drawWideLine(cx, cy, hx, hy, 4.0f, S6_BLUE);
+    cv.drawWideLine(cx, cy, hx, hy, 2.5f, S6_BLACK);
 
     // Minute hand (medium Black)
     float minAng = (minute * 6.0f - 90.0f) * (float)M_PI / 180.0f;
@@ -311,9 +311,10 @@ void drawMoonPhase(M5Canvas& cv, int cx, int cy, int r, float phase0to1, bool da
         }
     }
 
-    uint16_t rim = darkBg ? S6_WHITE : S6_BLACK;
-    cv.drawCircle(cx, cy, r, rim);
-    if (r >= 16) cv.drawCircle(cx, cy, r - 1, rim);
+    // Crisp 1px contrasting double-rim so both lit (yellow) and shadow (black) limbs
+    // stay sharp against black, blue, or white backgrounds
+    cv.drawCircle(cx, cy, r, S6_BLACK);
+    cv.drawCircle(cx, cy, r + 1, darkBg ? S6_WHITE : S6_BLACK);
 }
 
 void drawTempString(M5Canvas& cv, int x, int y, float tempC, bool showDecimal,

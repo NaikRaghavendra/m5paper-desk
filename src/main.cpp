@@ -82,6 +82,7 @@ static void renderAndFlush(bool allowDailyClean = false) {
 static void performSyncIfDue(bool forceSync = false) {
     if (!g_cfgMgr.hasWifiCredentials()) {
         g_state.wifi_connected = false;
+        g_state.last_sync_ok = false;
         return;
     }
     uint32_t nowEp = g_hw.getEpoch();
@@ -90,12 +91,14 @@ static void performSyncIfDue(bool forceSync = false) {
 
     bool cacheEmpty = (!g_weather.slot[0].valid && g_news.count == 0);
     if (!forceSync && !cacheEmpty && lastSync > 0 && nowEp > lastSync && (nowEp - lastSync) < intervalSec) {
+        g_state.last_sync_ok = true;
         return;
     }
 
     g_hw.setLeds(0, 120, 255, 35); // Blue pulse while burst-syncing
     bool ok = g_net.performBurstSync(g_cfgMgr, g_hw, g_store, g_cfg, g_weather, g_news, false);
     g_state.wifi_connected = ok;
+    g_state.last_sync_ok = ok;
     g_hw.ledsOff();
 }
 
@@ -223,9 +226,22 @@ static void handleActionButtonShort() {
             break;
 
         case AppView::NEWS: {
-            uint8_t pages = max((uint8_t)1, (uint8_t)((g_news.count + 3) / 4));
-            g_state.news_page = (g_state.news_page + 1) % pages;
-            g_cfgMgr.setNewsPage(g_state.news_page);
+            if (g_news.count == 0) {
+                performSyncIfDue(true);
+                if (g_news.count > 0) {
+                    g_hw.setLeds(0, 230, 60, 55);
+                    g_hw.playConfirmChime(g_cfg.sound_feedback);
+                } else {
+                    g_hw.setLeds(255, 20, 20, 55);
+                    g_hw.playTick(g_cfg.sound_feedback, 450, 90);
+                }
+                delay(400);
+                g_hw.ledsOff();
+            } else {
+                uint8_t pages = max((uint8_t)1, (uint8_t)((g_news.count + 3) / 4));
+                g_state.news_page = (g_state.news_page + 1) % pages;
+                g_cfgMgr.setNewsPage(g_state.news_page);
+            }
             renderAndFlush(false);
             break;
         }
@@ -364,6 +380,7 @@ void setup() {
 
     g_state.boot_count      = g_cfgMgr.incrementBootCount();
     g_state.wifi_configured = g_cfgMgr.hasWifiCredentials();
+    g_state.last_sync_ok    = g_state.wifi_configured && (g_cfgMgr.getLastSyncEpoch() > 0);
     g_state.has_gemini_key  = g_cfgMgr.hasGeminiApiKey();
     g_state.sd_available    = g_hw.mountSdIfInserted();
     g_state.dict_offset         = g_cfgMgr.getDictOffset();

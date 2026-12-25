@@ -15,10 +15,11 @@ import argparse
 import json
 import math
 import os
+import re
 import struct
 import sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont, features
+from PIL import Image, ImageChops, ImageDraw, ImageFont, features
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data" / "data"
@@ -39,6 +40,8 @@ FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
     "/usr/share/fonts/truetype/noto/NotoSerifDevanagari-Bold.ttf",
     "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+    "/usr/share/fonts/lohit-devanagari-fonts/Lohit-Devanagari.ttf",
+    "/usr/share/fonts/google-droid-sans-fonts/DroidSansDevanagari-Regular.ttf",
     "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
     "/usr/share/fonts/truetype/freefont/FreeSerifBold.ttf",
     "/usr/share/fonts/truetype/freefont/FreeSerif.ttf",
@@ -418,7 +421,7 @@ def render_devanagari_rle(text: str, font_path: str, font_size: int, max_w: int,
     return w, h, packbits_encode(bytes(raw))
 
 
-def render_devanagari_fit(text: str, font_path: str, sizes, max_w: int, max_h: int):
+def render_devanagari_fit(text: str, font_path: str, sizes, max_w: int, max_h: int, center_lines: bool = False):
     """Wrap HarfBuzz-shaped Devanagari text and pick the largest font size where
     ALL wrapped lines fit completely inside (max_w, max_h) with zero dropped lines."""
     layout_engine = ImageFont.Layout.RAQM if features.check("raqm") else ImageFont.Layout.BASIC
@@ -462,10 +465,21 @@ def render_devanagari_fit(text: str, font_path: str, sizes, max_w: int, max_h: i
         draw = ImageDraw.Draw(img)
         y = 4
         for line in lines:
-            draw.text((2, y), line, font=font, fill=0)
+            if center_lines:
+                lb = draw.textbbox((0, 0), line, font=font)
+                lw = lb[2] - lb[0]
+                lx = max(2, (max_w - lw) // 2)
+            else:
+                lx = 2
+            draw.text((lx, y), line, font=font, fill=0)
             y += line_h
 
-        bw = img.point(lambda p: 255 if p < 155 else 0, mode="1")
+        if center_lines:
+            # Subtle 1px horizontal faux-bold so Devanagari strokes look crisp and weighty on e-ink
+            img = ImageChops.darker(img, ImageChops.offset(img, 1, 0))
+            bw = img.point(lambda p: 255 if p < 175 else 0, mode="1")
+        else:
+            bw = img.point(lambda p: 255 if p < 155 else 0, mode="1")
         bbox = bw.getbbox()
         if not bbox:
             return 8, 8, packbits_encode(b"\x00" * 8), font_size, len(lines), False
@@ -558,9 +572,15 @@ def build_gita_pack(gita_json_path=None):
             scaled_full += 1
         min_full_sz = min(min_full_sz, fsz)
 
-        # Home Screen Gita card: COMPLETE Sanskrit verse (NO truncation!), 316px wide, 78px max tall
+        # Home Screen Gita card: 2-line Sanskrit verse, no | / || / । / ॥ or verse numbers, perfectly centered in 320x102
+        home_deva = re.sub(r"[|।॥]+\s*[^\s|।॥]*\s*[|।॥]+\s*$", "", deva.strip())
+        home_deva = re.sub(r"[|।॥]+", " ", home_deva)
+        home_lines = [re.sub(r"\s+", " ", ln).strip() for ln in home_deva.splitlines() if ln.strip()]
+        if len(home_lines) > 2:
+            home_lines = home_lines[-2:]
+        home_deva = "\n".join(home_lines)
         mw, mh, m_rle, msz, _, m_scaled = render_devanagari_fit(
-            deva, font_path, (22, 20, 18, 17, 16, 15, 14, 13, 12), 316, 78
+            home_deva, font_path, (26, 24, 22, 20, 18, 16, 14), 320, 102, center_lines=True
         )
         if m_scaled:
             scaled_mini += 1

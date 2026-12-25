@@ -113,7 +113,6 @@ bool ConfigManager::saveConfig(const DeviceConfig& cfg) {
 
 String ConfigManager::exportConfigJson(const DeviceConfig& cfg) const {
     JsonDocument doc;
-    doc["clock_style"] = (uint8_t)cfg.clock_style;
     doc["dash_footer"] = (uint8_t)cfg.dash_footer;
     doc["auto_rotate_apps"] = cfg.auto_rotate_apps;
     doc["use_24h"] = cfg.use_24h;
@@ -175,9 +174,6 @@ bool ConfigManager::importConfigJson(const String& jsonStr, DeviceConfig& cfg) {
         return false;
     }
 
-    if (doc["clock_style"].is<int>()) {
-        cfg.clock_style = doc["clock_style"].as<int>() == 1 ? ClockStyle::ANALOG_FACE : ClockStyle::DIGITAL_FACE;
-    }
     if (doc["dash_footer"].is<int>()) {
         int v = constrain(doc["dash_footer"].as<int>(), 0, 2);
         cfg.dash_footer = static_cast<DashboardFooterMode>(v);
@@ -532,10 +528,11 @@ void ConfigManager::setSavedRadioIdx(uint8_t idx) {
 }
 
 bool ConfigManager::isValidGeminiApiKeyFormat(const String& key) {
-    if (!key.startsWith("AIza") || key.length() < 30 || key.length() > 64) return false;
+    if ((!key.startsWith("AIza") && !key.startsWith("AQ.")) ||
+        key.length() < 20 || key.length() > 128) return false;
     for (size_t i = 0; i < key.length(); ++i) {
         char c = key[i];
-        if (!isalnum((unsigned char)c) && c != '_' && c != '-') return false;
+        if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') return false;
     }
     return true;
 }

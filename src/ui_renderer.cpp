@@ -89,7 +89,6 @@ void UiRenderer::drawTopStatusBar(M5Canvas& cv, const DeviceConfig& cfg,
     // Left group: Moon + Date + Divider (all vertically centered on bar.cy() = 19)
     Rect moonR = bar.takeLeft(28, 4);
     GfxWidgets::drawMoonPhase(cv, moonR.cx() + 4, moonR.cy(), 8, p.moon_phase, true);
-    cv.drawCircle(moonR.cx() + 4, moonR.cy(), 9, S6_WHITE);
 
     char dateBuf[24];
     snprintf(dateBuf, sizeof(dateBuf), "%s %02d %s",
@@ -149,7 +148,8 @@ void UiRenderer::drawTopStatusBar(M5Canvas& cv, const DeviceConfig& cfg,
     GfxWidgets::drawTopButtonHints(cv, volMode);
 
     GfxWidgets::drawWifiIcon(cv, wifiR.cx() - 12, wifiR.cy() - 11,
-                             state.wifi_connected, state.wifi_configured);
+                             state.wifi_connected || (state.wifi_configured && state.last_sync_ok),
+                             state.wifi_configured);
 }
 
 // ============================================================================
@@ -176,71 +176,138 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
     // Vertical divider between Left (Clock + Concentric Rings) and Right (Weather + Word + Gita)
     cv.drawFastVLine(246, 44, SCREEN_H - 82, S6_BLACK);
 
-    // ---------------- LEFT COLUMN: CLOCK + CONCENTRIC PROGRESS RINGS ----------------
-    if (cfg.clock_style == ClockStyle::ANALOG_FACE) {
-        GfxWidgets::drawAnalogClock(cv, 62, 88, 38, nowTm.tm_hour, nowTm.tm_min);
+    // ---------------- LEFT COLUMN: ANALOG+DIGITAL CLOCK + MINI CALENDAR + 3 PROGRESS BARS ----------------
+    // Row 1 (y=44..108): Analog clock (left) + Digital clock (right), vertically aligned on cy=76
+    GfxWidgets::drawAnalogClock(cv, 46, 76, 30, nowTm.tm_hour, nowTm.tm_min);
+    {
         char hm[12], ap[4];
         formatTimeStr(nowTm, cfg.use_24h, hm, sizeof(hm), ap);
-        cv.setFont(&fonts::FreeSansBold18pt7b);
-        cv.setTextDatum(middle_left);
-        cv.setTextColor(S6_BLACK);
-        cv.drawString(hm, 110, 84);
         if (ap[0]) {
             cv.setFont(&fonts::FreeSansBold9pt7b);
+            int apW = (int)cv.textWidth(ap);
+            cv.setTextDatum(middle_right);
             cv.setTextColor(S6_BLUE);
-            cv.drawString(ap, 112, 112);
-        }
-    } else {
-        char hm[12], ap[4];
-        formatTimeStr(nowTm, cfg.use_24h, hm, sizeof(hm), ap);
-        cv.setFont(&fonts::FreeSansBold24pt7b);
-        cv.setTextSize(1);
-        cv.setTextDatum(middle_center);
-        cv.setTextColor(S6_BLACK);
-        cv.drawString(hm, 123, 80);
-        if (ap[0]) {
-            cv.setFont(&fonts::FreeSansBold9pt7b);
-            cv.setTextColor(S6_RED);
-            cv.drawString(ap, 218, 84);
+            cv.drawString(ap, 236, 83);
+
+            int availW = 236 - apW - 6 - 82;
+            cv.setFont(&fonts::FreeSansBold24pt7b);
+            if ((int)cv.textWidth(hm) > availW) {
+                cv.setFont(&fonts::FreeSansBold18pt7b);
+            }
+            cv.setTextDatum(middle_right);
+            cv.setTextColor(S6_BLACK);
+            cv.drawString(hm, 236 - apW - 6, 78);
+        } else {
+            cv.setFont(&fonts::FreeSansBold24pt7b);
+            cv.setTextDatum(middle_right);
+            cv.setTextColor(S6_BLACK);
+            cv.drawString(hm, 234, 78);
         }
     }
 
-    // Concentric Progress Rings (Outer=Year Blue, Mid=Months Green, Inner=Month Days Red)
-    GfxWidgets::drawConcentricYearRings(cv, 95, 224, 76, yearPct, monthPct, dayPct, doy, diy);
+    // Thin black divider (equal 7px spacing above & below: clock@108 -> line@115 -> cal@122)
+    cv.drawFastHLine(20, 115, 206, S6_BLACK);
 
-    // Minimalist color-dot numeric legend right beside rings (minimal words!)
-    const int lx = 180;
-    const int ly = 174;
-    char lbuf[20];
-    cv.setFont(&fonts::FreeSansBold9pt7b);
-    cv.setTextDatum(middle_left);
+    // Row 2 (y=122..262): Current Month Mini Calendar (dynamically spaced rows + taller month header)
+    {
+        const int calX = 12;
+        const int calY = 122;
+        const int calW = 222;
+        char mHdr[20];
+        snprintf(mHdr, sizeof(mHdr), "%s %04d", MONTHS_SHORT[constrain(nowTm.tm_mon, 0, 11)], year);
+        cv.fillRoundRect(calX, calY, calW, 22, 4, S6_BLUE);
+        cv.setFont(&fonts::FreeSansBold9pt7b);
+        cv.setTextDatum(middle_center);
+        cv.setTextColor(S6_WHITE);
+        cv.drawString(mHdr, calX + calW / 2, calY + 11);
 
-    cv.fillCircle(lx, ly, 5, S6_BLUE);
-    cv.drawCircle(lx, ly, 5, S6_BLACK);
-    snprintf(lbuf, sizeof(lbuf), "%d%%", (int)roundf(yearPct));
-    cv.setTextColor(S6_BLUE);
-    cv.drawString(lbuf, lx + 10, ly);
+        static const char* WDAYS1[7] = {"S", "M", "T", "W", "T", "F", "S"};
+        const int colW = 31;
+        const int startX = calX + 3;
+        const int wdY = calY + 36;
+        for (int c = 0; c < 7; ++c) {
+            cv.setTextDatum(middle_center);
+            cv.setTextColor(c == 0 ? S6_RED : S6_BLACK);
+            cv.drawString(WDAYS1[c], startX + c * colW + colW / 2, wdY);
+        }
 
-    cv.fillCircle(lx, ly + 28, 5, S6_GREEN);
-    cv.drawCircle(lx, ly + 28, 5, S6_BLACK);
-    snprintf(lbuf, sizeof(lbuf), "%d/12", mon);
-    cv.setTextColor(S6_GREEN);
-    cv.drawString(lbuf, lx + 10, ly + 28);
+        struct tm first = nowTm;
+        first.tm_mday = 1;
+        mktime(&first);
+        int firstWday = constrain(first.tm_wday, 0, 6); // 0=Sun..6=Sat
+        int numRows = (firstWday + dim + 6) / 7;
+        int gridY = calY + 47; // 169..262 -> 93px available
+        int rowH = (262 - gridY) / max(4, numRows);
+        for (int d = 1; d <= dim; ++d) {
+            int idx = firstWday + (d - 1);
+            int r = idx / 7;
+            int c = idx % 7;
+            if (r >= 6) break;
+            int cx = startX + c * colW + colW / 2;
+            int cy = gridY + r * rowH + rowH / 2;
+            if (d == day) {
+                cv.fillRoundRect(cx - 12, cy - 8, 24, 16, 3, S6_RED);
+                cv.setTextColor(S6_WHITE);
+            } else {
+                cv.setTextColor(c == 0 ? S6_RED : S6_BLACK);
+            }
+            char dbuf[4];
+            snprintf(dbuf, sizeof(dbuf), "%d", d);
+            cv.setTextDatum(middle_center);
+            cv.drawString(dbuf, cx, cy);
+        }
+    }
 
-    cv.fillCircle(lx, ly + 56, 5, S6_RED);
-    cv.drawCircle(lx, ly + 56, 5, S6_BLACK);
-    snprintf(lbuf, sizeof(lbuf), "%d/%d", day, dim);
-    cv.setTextColor(S6_RED);
-    cv.drawString(lbuf, lx + 10, ly + 56);
+    // Thin black divider (equal 7px spacing above & below: cal@262 -> line@269 -> bars@276)
+    cv.drawFastHLine(20, 269, 206, S6_BLACK);
 
-    // Remaining days badge (Yellow pill with crisp Black text)
-    cv.fillRoundRect(12, 328, 222, 28, 6, S6_YELLOW);
-    cv.drawRoundRect(12, 328, 222, 28, 6, S6_BLACK);
-    snprintf(lbuf, sizeof(lbuf), "+%dd  |  -%dd left", doy, rem);
-    cv.setFont(&fonts::FreeSansBold9pt7b);
-    cv.setTextDatum(middle_center);
-    cv.setTextColor(S6_BLACK);
-    cv.drawString(lbuf, 123, 342);
+    // Row 3 (y=276..350): Three Horizontal Progress Bars (lower & closer together)
+    {
+        const int bx = 12;
+        const int bw = 222;
+
+        // 1. Year progress bar (Blue) with embedded done / left / % text
+        const int y1 = 276, h1 = 26;
+        cv.drawRect(bx, y1, bw, h1, S6_BLACK);
+        int fillW = constrain((int)roundf(yearPct * (float)(bw - 2) / 100.0f), 0, bw - 2);
+        if (fillW > 0) cv.fillRect(bx + 1, y1 + 1, fillW, h1 - 2, S6_BLUE);
+        char ybuf[32];
+        snprintf(ybuf, sizeof(ybuf), "%dd | %dd left (%d%%)", doy, rem, (int)roundf(yearPct));
+        cv.setFont(&fonts::FreeSansBold9pt7b);
+        cv.setTextDatum(middle_center);
+        cv.setTextColor(S6_WHITE);
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                if (dx || dy) cv.drawString(ybuf, bx + bw / 2 + dx, y1 + h1 / 2 + dy);
+        cv.setTextColor(S6_BLACK);
+        cv.drawString(ybuf, bx + bw / 2, y1 + h1 / 2);
+
+        // 2. Months progress bar: 12 boxes (Green), completed full, ongoing month proportional to day/dim
+        const int y2 = 306, h2 = 20;
+        const int boxW2 = bw / 12; // 18px * 12 = 216px
+        const int ox2 = bx + (bw - boxW2 * 12) / 2;
+        for (int m = 1; m <= 12; ++m) {
+            int x = ox2 + (m - 1) * boxW2;
+            cv.fillRect(x + 1, y2 + 1, boxW2 - 2, h2 - 2, S6_WHITE);
+            if (m < mon) {
+                cv.fillRect(x + 1, y2 + 1, boxW2 - 2, h2 - 2, S6_GREEN);
+            } else if (m == mon) {
+                int pw = constrain((day * (boxW2 - 2)) / max(1, dim), 1, boxW2 - 2);
+                cv.fillRect(x + 1, y2 + 1, pw, h2 - 2, S6_GREEN);
+            }
+            cv.drawRect(x, y2, boxW2, h2, S6_BLACK);
+        }
+
+        // 3. Days-in-month progress bar: dim boxes (Red), no text
+        const int y3 = 330, h3 = 20;
+        const int boxW3 = bw / dim; // 7px * 31 = 217px
+        const int ox3 = bx + (bw - boxW3 * dim) / 2;
+        for (int d = 1; d <= dim; ++d) {
+            int x = ox3 + (d - 1) * boxW3;
+            cv.fillRect(x + 1, y3 + 1, max(1, boxW3 - 2), h3 - 2, (d <= day) ? S6_RED : S6_WHITE);
+            cv.drawRect(x, y3, boxW3, h3, S6_BLACK);
+        }
+    }
 
     // ---------------- RIGHT COLUMN TOP: FULL-WIDTH 2-CITY WEATHER (x=256..588) ----------------
     const int rx = 256;
@@ -349,25 +416,9 @@ void UiRenderer::renderDashboard(M5Canvas& cv, const DeviceConfig& cfg,
     } else {
         GitaVerse gv;
         if (store.loadGitaVerse(hourSeed, state.gita_offset, gv)) {
-            PanchangInfo pi = Panchang::compute(nowTm, cfg.cities[cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0], 0);
-            char ref[16];
-            snprintf(ref, sizeof(ref), "BG %u.%u", gv.chapter, gv.verse);
-            cv.fillRoundRect(rx + 8, gy + 4, 68, 18, 5, S6_RED);
-            cv.setFont(&fonts::FreeSansBold9pt7b);
-            cv.setTextDatum(middle_center);
-            cv.setTextColor(S6_WHITE);
-            cv.drawString(ref, rx + 42, gy + 13);
-
-            int vid = PanchangDev::idVrata(pi);
-            if (vid >= 0) {
-                int vw = PanchangDev::widthOf(vid, false);
-                GfxWidgets::drawStarIcon(cv, rx + rw - 16 - vw, gy + 13, 5, S6_RED);
-                PanchangDev::drawId(cv, rx + rw - 8, gy + 1, vid, false, S6_RED, 2);
-            }
-
-            // Full Sanskrit verse ONLY (no English meaning on Home Screen!) centered across full 332px card
-            const int areaY = gy + 24;
-            const int areaH = gh - 28; // 84px
+            // Full-height 2-line Sanskrit verse centered across full 332x112 card (no top red BG badge)
+            const int areaY = gy + 4;
+            const int areaH = gh - 8; // 104px
             int bx = rx + (rw - (int)gv.mini_w) / 2;
             int by = areaY + (areaH - (int)gv.mini_h) / 2;
             GfxWidgets::drawMonoBitmap(cv, max(rx + 6, bx), max(areaY, by),
@@ -1171,35 +1222,33 @@ void UiRenderer::renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
             prevMx = mx; prevMy = my;
         }
 
-        // Current Sun & Moon positions on the timeline (if Today; else noon snapshot)
+        // Current Sun & Moon positions on the timeline (only drawn when above the horizon)
         float nowHr = (state.trends_day_offset == 0) ? ((float)nowTm.tm_hour + (float)nowTm.tm_min / 60.0f) : 12.0f;
         int nowX = hrToX(nowHr);
         for (int gy = inner.y; gy < horizonY + 14; gy += 4) cv.drawPixel(nowX, gy, S6_BLACK);
 
-        // Sun picture
-        int sunY = horizonY + 12;
+        // Sun picture (only if currently above the horizon: sunrise <= nowHr <= sunset)
         if (nowHr >= pi.sunrise_hr && nowHr <= pi.sunset_hr && pi.sunset_hr > pi.sunrise_hr) {
             float f = (nowHr - pi.sunrise_hr) / (pi.sunset_hr - pi.sunrise_hr);
-            sunY = horizonY - (int)roundf(sinf(f * (float)M_PI) * skyH);
-        }
-        cv.fillCircle(nowX, sunY, 7, S6_YELLOW);
-        cv.drawCircle(nowX, sunY, 7, S6_RED);
-        for (int k = 0; k < 8; ++k) {
-            float a = k * 0.785398f;
-            cv.drawLine(nowX + (int)roundf(9 * cosf(a)), sunY + (int)roundf(9 * sinf(a)),
-                        nowX + (int)roundf(11 * cosf(a)), sunY + (int)roundf(11 * sinf(a)), S6_RED);
+            int sunY = horizonY - (int)roundf(sinf(f * (float)M_PI) * skyH);
+            cv.fillCircle(nowX, sunY, 7, S6_YELLOW);
+            cv.drawCircle(nowX, sunY, 7, S6_RED);
+            for (int k = 0; k < 8; ++k) {
+                float a = k * 0.785398f;
+                cv.drawLine(nowX + (int)roundf(9 * cosf(a)), sunY + (int)roundf(9 * sinf(a)),
+                            nowX + (int)roundf(11 * cosf(a)), sunY + (int)roundf(11 * sinf(a)), S6_RED);
+            }
         }
 
-        // Moon picture
+        // Moon picture (only if currently above the horizon: moonrise..moonset)
         bool moonUp = (moonset >= moonrise) ? (nowHr >= moonrise && nowHr <= moonset)
                                             : (nowHr >= moonrise || nowHr <= moonset);
-        int moonY = horizonY + 14;
         if (moonUp && moonSpan > 0.5f) {
             float el = (nowHr >= moonrise) ? (nowHr - moonrise) : (24.0f - moonrise + nowHr);
             float f = constrain(el / moonSpan, 0.0f, 1.0f);
-            moonY = horizonY - (int)roundf(sinf(f * (float)M_PI) * (skyH * 0.78f));
+            int moonY = horizonY - (int)roundf(sinf(f * (float)M_PI) * (skyH * 0.78f));
+            GfxWidgets::drawMoonPhase(cv, nowX, moonY, 7, pi.moon_phase, false);
         }
-        GfxWidgets::drawMoonPhase(cv, nowX, moonY, 7, pi.moon_phase, false);
     }
 
     GfxWidgets::drawAppDock(cv, AppView::TRENDS, "Prev Day");
