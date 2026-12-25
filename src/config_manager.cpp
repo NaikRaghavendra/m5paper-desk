@@ -134,7 +134,6 @@ String ConfigManager::exportConfigJson(const DeviceConfig& cfg) const {
     doc["active_city_2"] = cfg.active_city_2;
     doc["active_radio_idx"] = cfg.active_radio_idx;
     doc["pinned_photo"] = cfg.pinned_photo;
-    doc["daily_art_url"] = cfg.daily_art_url;
 
     JsonArray cities = doc["cities"].to<JsonArray>();
     for (uint8_t i = 0; i < cfg.city_count && i < MAX_CITIES; ++i) {
@@ -205,9 +204,6 @@ bool ConfigManager::importConfigJson(const String& jsonStr, DeviceConfig& cfg) {
     }
     if (doc["pinned_photo"].is<const char*>()) {
         safeCopy(cfg.pinned_photo, sizeof(cfg.pinned_photo), doc["pinned_photo"].as<const char*>());
-    }
-    if (doc["daily_art_url"].is<const char*>()) {
-        safeCopy(cfg.daily_art_url, sizeof(cfg.daily_art_url), doc["daily_art_url"].as<const char*>());
     }
 
     if (doc["cities"].is<JsonArray>()) {

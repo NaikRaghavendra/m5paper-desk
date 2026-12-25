@@ -647,14 +647,20 @@ void drawRightButtonHint(M5Canvas& cv, const char* hint) {
     drawGearIcon(cv, cx, 211, S6_WHITE, S6_BLACK);
 }
 
+static bool s_dailyArtEnabled = true;
+
+void setDailyArtEnabled(bool enabled) {
+    s_dailyArtEnabled = enabled;
+}
+
 void drawAppDock(M5Canvas& cv, AppView active, const char* actionHint) {
-    // Full-width bottom dock with all 9 app icons dead-center across 600px
+    // Full-width bottom dock with active app icons dead-center across 600px
     const int yTop = SCREEN_H - 34;
     cv.drawFastHLine(12, yTop, SCREEN_W - 24, S6_BLACK);
 
-    const int count = (int)AppView::COUNT;
+    const int count = s_dailyArtEnabled ? (int)AppView::COUNT : (int)AppView::DAILY_ART;
     const int spacing = 38;
-    const int startX = (SCREEN_W - (count - 1) * spacing) / 2; // 110..490, centered at 300
+    const int startX = (SCREEN_W - (count - 1) * spacing) / 2;
     const int iconY  = yTop + 17;
 
     for (int i = 0; i < count; ++i) {

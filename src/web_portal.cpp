@@ -155,8 +155,7 @@ canvas{max-width:100%;border:1px solid #111;border-radius:8px;background:#fff}
           <div><label>Quiet Hours Start (0-23)</label><input id="qStart" type="number" min="0" max="23"></div>
           <div><label>Quiet Hours End (0-23)</label><input id="qEnd" type="number" min="0" max="23"></div>
           <div><label>SHT40 Temp Offset (°C)</label><input id="shtOff" type="number" step="0.1" min="-10" max="10"></div>
-          <div><label>Daily AI Art Service URL (optional)</label><input id="dailyArtUrl" placeholder="https://your-service.a.run.app"></div>
-          <div><label>Gemini API Key (On-Device NVS: <span id="geminiKeyHint" class="muted">checking...</span>)</label><input id="geminiKey" type="password" autocomplete="off" placeholder="AIza... (leave blank to keep)"></div>
+          <div><label>Gemini API Key (On-Device NVS: <span id="geminiKeyHint" class="muted">checking...</span>)</label><input id="geminiKey" type="password" autocomplete="off" placeholder="AIza... (enables Daily AI Art screen)"></div>
           <div><label>Options</label>
             <div class="row" style="padding-top:6px">
               <label><input type="checkbox" id="qEnabled" style="width:auto"> Quiet Hours</label>
@@ -299,7 +298,6 @@ function renderConfigForm(){
   document.getElementById('qStart').value=cfg.quiet_start_hour;
   document.getElementById('qEnd').value=cfg.quiet_end_hour;
   document.getElementById('shtOff').value=cfg.sht_temp_offset_c;
-  document.getElementById('dailyArtUrl').value=cfg.daily_art_url||'';
   document.getElementById('qEnabled').checked=!!cfg.quiet_hours_enabled;
   document.getElementById('deepSleep').checked=!!cfg.deep_sleep_on_battery;
   document.getElementById('sndFb').checked=!!cfg.sound_feedback;
@@ -486,7 +484,6 @@ async function saveAllConfig(){
   cfg.quiet_start_hour=parseInt(document.getElementById('qStart').value)||23;
   cfg.quiet_end_hour=parseInt(document.getElementById('qEnd').value)||7;
   cfg.sht_temp_offset_c=parseFloat(document.getElementById('shtOff').value)||0;
-  cfg.daily_art_url=document.getElementById('dailyArtUrl').value.trim();
   const gk=document.getElementById('geminiKey').value.trim();
   if(gk.length>=10){
     const gr=await api('/api/gemini/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:gk})});
@@ -717,6 +714,7 @@ void WebPortal::registerRoutes() {
             k.trim();
         }
         bool ok = _cfgMgr->setGeminiApiKey(k);
+        if (ok) _state->has_gemini_key = _cfgMgr->hasGeminiApiKey();
         String hint = (k.length() >= 10) ? (k.substring(0, 4) + "..." + k.substring(k.length() - 4) + " (len " + String(k.length()) + ")") : "Not set";
         _server.send(ok ? 200 : 500, "application/json", ok ? ("{\"ok\":true,\"hint\":\"" + hint + "\"}") : "{\"err\":\"nvs\"}");
     });

@@ -1,4 +1,8 @@
 .pio/
 .vscode/
 __pycache__/
-cloud_daily_art/.venv/
+*.pyc
+.env
+.env.*
+.DS_Store
+*.log

@@ -49,6 +49,7 @@ void UiRenderer::renderCurrentScreen(M5Canvas& cv, const DeviceConfig& cfg,
         return;
     }
 
+    GfxWidgets::setDailyArtEnabled(state.has_gemini_key);
     switch (state.current_view) {
         case AppView::DASHBOARD:  renderDashboard(cv, cfg, state, nowTm, weather, news, store); break;
         case AppView::CALENDAR:   renderCalendar(cv, cfg, state, nowTm); break;
@@ -1222,11 +1223,7 @@ void UiRenderer::renderDailyArt(M5Canvas& cv, const DeviceConfig& cfg,
     cv.drawRoundRect(box.x, box.y, box.w, box.h, 12, S6_BLUE);
     GfxWidgets::Rect in = box.inset(16, 20);
     GfxWidgets::drawFittedInRect(cv, in.takeTop(40, 10), "DAILY AI GREETING", S6_BLUE, middle_center);
-    if (strlen(cfg.daily_art_url) < 8) {
-        GfxWidgets::drawWrappedInRect(cv, in, "Set Gemini API Key or Art URL in Setup Portal (hold C 2s), or press C if configured", S6_BLACK);
-    } else {
-        GfxWidgets::drawWrappedInRect(cv, in, "Press right-edge button (C) to generate today's greeting card", S6_BLACK);
-    }
+    GfxWidgets::drawWrappedInRect(cv, in, "Press right-edge button (C) to generate today's greeting card", S6_BLACK);
     GfxWidgets::drawAppDock(cv, AppView::DAILY_ART, "Refresh");
 }
 

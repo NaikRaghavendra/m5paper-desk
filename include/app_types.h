@@ -146,7 +146,6 @@ struct DeviceConfig {
 
     // Photo frame
     char pinned_photo[48] = ""; // empty = rotate hourly
-    char daily_art_url[128] = ""; // optional Cloud Run base URL for daily AI art
 };
 
 // ============================================================================
@@ -272,5 +271,6 @@ struct RuntimeState {
     char ble_device_name[32] = "";
     char ble_status[48] = "";
     uint8_t ble_progress = 0;
+    bool has_gemini_key = false;
     char daily_art_err[64] = "";
 };

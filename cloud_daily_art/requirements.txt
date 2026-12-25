@@ -1,5 +1,0 @@
-fastapi==0.115.6
-uvicorn[standard]==0.32.1
-google-genai==1.5.0
-pillow==11.0.0
-resvg-py==0.6.0

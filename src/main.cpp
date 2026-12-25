@@ -262,8 +262,7 @@ static void handleActionButtonShort() {
 
         case AppView::DAILY_ART:
             g_state.daily_art_err[0] = '\0';
-            if ((strlen(g_cfg.daily_art_url) >= 8 || g_cfgMgr.hasGeminiApiKey()) &&
-                g_cfgMgr.hasWifiCredentials()) {
+            if (g_cfgMgr.hasGeminiApiKey() && g_cfgMgr.hasWifiCredentials()) {
                 g_hw.setLeds(255, 210, 0, 45); // Gold while generating
                 bool artOk = false;
                 if (g_net.connectWifi(g_cfgMgr.getWifiSsid(), g_cfgMgr.getWifiPassword(), 10000)) {
@@ -303,7 +302,8 @@ static void handleActionButtonShort() {
 }
 
 static void stepAppView(int delta) {
-    int next = ((int)g_state.current_view + delta + (int)AppView::COUNT) % (int)AppView::COUNT;
+    int activeCount = g_state.has_gemini_key ? (int)AppView::COUNT : (int)AppView::DAILY_ART;
+    int next = ((int)g_state.current_view + delta + activeCount) % activeCount;
     g_state.current_view = static_cast<AppView>(next);
 
     // Instant zero-refresh feedback via per-app RGB LED color + subtle audio tick.
@@ -364,6 +364,7 @@ void setup() {
 
     g_state.boot_count      = g_cfgMgr.incrementBootCount();
     g_state.wifi_configured = g_cfgMgr.hasWifiCredentials();
+    g_state.has_gemini_key  = g_cfgMgr.hasGeminiApiKey();
     g_state.sd_available    = g_hw.mountSdIfInserted();
     g_state.dict_offset         = g_cfgMgr.getDictOffset();
     g_state.gita_offset         = g_cfgMgr.getGitaOffset();
@@ -383,6 +384,9 @@ void setup() {
         g_cfgMgr.setLastView(AppView::DASHBOARD);
     } else {
         g_state.current_view = g_cfgMgr.getLastView();
+        if (g_state.current_view == AppView::DAILY_ART && !g_state.has_gemini_key) {
+            g_state.current_view = AppView::DASHBOARD;
+        }
     }
     g_renderedView = g_state.current_view;
 

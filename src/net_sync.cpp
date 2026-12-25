@@ -662,73 +662,9 @@ bool NetSync::fetchDailyArtIfDue(ConfigManager& cfgMgr, HwManager& hw, ContentSt
         return true;
     }
 
-    if (cfgMgr.hasGeminiApiKey()) {
-        return generateDailyArtOnDevice(cfgMgr, store, cfg, ymd, force, errOut, errSz);
-    }
-    if (strlen(cfg.daily_art_url) < 8) {
-        if (errOut && errSz > 0) snprintf(errOut, errSz, "No Gemini key or Art URL");
+    if (!cfgMgr.hasGeminiApiKey()) {
+        if (errOut && errSz > 0) snprintf(errOut, errSz, "No Gemini key configured");
         return false;
     }
-
-    String base = String(cfg.daily_art_url);
-    base.trim();
-    if (!base.startsWith("http://") && !base.startsWith("https://")) {
-        base = "http://" + base;
-    }
-    while (base.endsWith("/")) base.remove(base.length() - 1);
-
-    uint8_t ci = cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0;
-    const CityConfig& city = cfg.cities[ci];
-    String qs = "?date=" + String(ymd) +
-                "&city=" + urlEncodeParam(city.name) +
-                "&country=" + urlEncodeParam(city.country) +
-                (force ? "&refresh=1" : "");
-
-    WiFiClientSecure client;
-    client.setInsecure();
-    HTTPClient http;
-    http.setTimeout(35000);
-
-    String s6Url = base + "/daily.s6" + qs;
-    Serial.printf("[ART] Fetching %s\n", s6Url.c_str());
-    bool began = s6Url.startsWith("https://") ? http.begin(client, s6Url) : http.begin(s6Url);
-    if (!began) {
-        Serial.println("[ART] http.begin failed");
-        return false;
-    }
-    int code = http.GET();
-    Serial.printf("[ART] HTTP %d\n", code);
-    if (code != 200) { http.end(); return false; }
-
-    int len = http.getSize();
-    const size_t expected = 12 + (SCREEN_W / 2) * SCREEN_H; // 120012 bytes
-    if (len != (int)expected) { http.end(); return false; }
-
-    uint8_t* buf = (uint8_t*)ps_malloc(expected);
-    if (!buf) { http.end(); return false; }
-
-    WiFiClient* stream = http.getStreamPtr();
-    size_t got = 0;
-    uint32_t t0 = millis();
-    while (got < expected && (millis() - t0) < 20000) {
-        size_t avail = stream->available();
-        if (avail) {
-            int r = stream->readBytes(buf + got, min(avail, expected - got));
-            if (r > 0) got += r;
-        } else {
-            delay(5);
-        }
-    }
-    http.end();
-
-    bool ok = false;
-    if (got == expected && memcmp(buf, "S6IM", 4) == 0) {
-        ok = store.saveDailyArtGeneration(ymd, (uint32_t)time(nullptr), buf, expected);
-        if (ok) {
-            cfgMgr.setLastDailyArtDate(ymd);
-            Serial.printf("[ART] Saved daily.s6 (%s)\n", ymd);
-        }
-    }
-    free(buf);
-    return ok;
+    return generateDailyArtOnDevice(cfgMgr, store, cfg, ymd, force, errOut, errSz);
 }

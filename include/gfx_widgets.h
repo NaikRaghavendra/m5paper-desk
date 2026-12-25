@@ -124,6 +124,7 @@ void drawTopButtonHints(M5Canvas& cv, bool volMode);
 void drawRightButtonHint(M5Canvas& cv, const char* hint);
 
 // Bottom navigation dock with crisp miniature vector icons for all 9 apps + right-edge Btn C hint
+void setDailyArtEnabled(bool enabled);
 void drawAppDock(M5Canvas& cv, AppView active, const char* actionHint);
 
 // Render 1-bit MSB-first monochrome bitmap (used for HarfBuzz-shaped Devanagari Gita verses)
