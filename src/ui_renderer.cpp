@@ -460,25 +460,25 @@ void UiRenderer::renderCalendar(M5Canvas& cv, const DeviceConfig& cfg,
     cv.setTextColor(S6_BLUE);
     cv.drawString(hdr, 18, 46);
 
-    static const char* const colNames[7] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
+    static const char* const colNames[7] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
     const int gx = 16;
     const int gy = 80;
     const int cellW = 46;
     const int cellH = 38;
 
     for (int c = 0; c < 7; ++c) {
-        cv.fillRect(gx + c * cellW, gy, cellW - 2, 24, (c >= 5) ? S6_RED : S6_BLACK);
+        cv.fillRect(gx + c * cellW, gy, cellW - 2, 24, (c == 0 || c == 6) ? S6_RED : S6_BLACK);
         cv.setFont(&fonts::FreeSansBold9pt7b);
         cv.setTextDatum(middle_center);
         cv.setTextColor(S6_WHITE);
         cv.drawString(colNames[c], gx + c * cellW + cellW / 2 - 1, gy + 12);
     }
 
-    // Determine weekday of the 1st of month (Monday=0 .. Sunday=6)
+    // Determine weekday of the 1st of month (Sunday=0 .. Saturday=6)
     struct tm first = nowTm;
     first.tm_mday = 1;
     mktime(&first);
-    int startCol = (first.tm_wday + 6) % 7;
+    int startCol = constrain(first.tm_wday, 0, 6);
 
     int curCol = startCol;
     int curRow = 0;
@@ -486,7 +486,7 @@ void UiRenderer::renderCalendar(M5Canvas& cv, const DeviceConfig& cfg,
         int x = gx + curCol * cellW;
         int y = gy + 28 + curRow * cellH;
         bool isToday = (d == day);
-        bool isWeekend = (curCol >= 5);
+        bool isWeekend = (curCol == 0 || curCol == 6);
 
         if (isToday) {
             cv.fillRoundRect(x + 2, y + 2, cellW - 6, cellH - 6, 6, S6_YELLOW);
@@ -736,14 +736,18 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
             if (strcmp(item.region, "IN") == 0) { bg = S6_GREEN; fg = S6_WHITE; }
             else if (strcmp(item.region, "DE") == 0) { bg = S6_YELLOW; fg = S6_BLACK; }
 
-            GfxWidgets::Rect regR = rowR.takeLeft(42, 8);
-            cv.fillRoundRect(regR.x, regR.y + 2, regR.w, 22, 5, bg);
-            cv.drawRoundRect(regR.x, regR.y + 2, regR.w, 22, 5, S6_BLACK);
-            GfxWidgets::drawFittedInRect(cv, {regR.x, regR.y + 2, regR.w, 22}, String(item.region), fg, middle_center);
+            GfxWidgets::Rect leftCol = rowR.takeLeft(78, 8);
+            cv.fillRoundRect(leftCol.x, leftCol.y + 4, 42, 20, 5, bg);
+            cv.drawRoundRect(leftCol.x, leftCol.y + 4, 42, 20, 5, S6_BLACK);
+            GfxWidgets::drawFittedInRect(cv, {leftCol.x, leftCol.y + 4, 42, 20}, String(item.region), fg, middle_center);
 
-            GfxWidgets::Rect srcR = rowR.takeTop(24, 2);
-            GfxWidgets::drawFittedInRect(cv, srcR, String(item.source), S6_BLUE, middle_left);
-            GfxWidgets::drawWrappedInRect(cv, rowR, String(item.title), S6_BLACK);
+            // Small source label right below the country badge
+            cv.setFont(&fonts::Font0);
+            GfxWidgets::drawWrappedText(cv, leftCol.x, leftCol.y + 30, leftCol.w, 2, 11, String(item.source), S6_BLUE);
+
+            // Consistent font across all headlines on the right area (up to 3 lines so complete headline fits)
+            cv.setFont(&fonts::FreeSansBold9pt7b);
+            GfxWidgets::drawWrappedText(cv, rowR.x, rowR.y + 2, rowR.w, 3, 20, String(item.title), S6_BLACK);
 
             if (i < perPage - 1) {
                 int divY = rowR.bottom() + 3;
@@ -814,10 +818,34 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
         cv.drawRoundRect(exBox.x, exBox.y, exBox.w, exBox.h, 10, S6_GREEN);
         cv.fillRect(exBox.x, exBox.y, 8, exBox.h, S6_GREEN);
 
+        String exDe(gw.example_de);
+        String exEn(gw.example_en);
+        if (exDe.length() == 0) {
+            if (strcmp(gw.article, "der") == 0) {
+                exDe = "Wir sprechen heute über den " + String(gw.word) + ".";
+                exEn = "Today we are talking about the " + String(gw.english) + ".";
+            } else if (strcmp(gw.article, "die") == 0) {
+                exDe = "Wo ist die " + String(gw.word) + "?";
+                exEn = "Where is the " + String(gw.english) + "?";
+            } else if (strcmp(gw.article, "das") == 0) {
+                exDe = "Das " + String(gw.word) + " ist sehr wichtig.";
+                exEn = "The " + String(gw.english) + " is very important.";
+            } else if (strcmp(gw.pos, "verb") == 0) {
+                exDe = "Wir können das heute " + String(gw.word) + ".";
+                exEn = "We can " + String(gw.english) + " today.";
+            } else if (strcmp(gw.pos, "adjective") == 0) {
+                exDe = "Das ist heute wirklich sehr " + String(gw.word) + ".";
+                exEn = "That is really very " + String(gw.english) + " today.";
+            } else {
+                exDe = "Man benutzt \"" + String(gw.word) + "\" oft im Alltag.";
+                exEn = "\"" + String(gw.english) + "\" is often used in everyday life.";
+            }
+        }
+
         GfxWidgets::Rect exIn = exBox.inset(18, 8);
         GfxWidgets::Rect deR = exIn.takeTop(exIn.h / 2 - 2, 4);
-        GfxWidgets::drawWrappedInRect(cv, deR, String(gw.example_de), S6_BLACK);
-        GfxWidgets::drawWrappedInRect(cv, exIn, String(gw.example_en), S6_RED);
+        GfxWidgets::drawWrappedInRect(cv, deR, exDe, S6_BLACK);
+        GfxWidgets::drawWrappedInRect(cv, exIn, exEn, S6_RED);
     } else {
         cv.setFont(&fonts::FreeSansBold12pt7b);
         cv.setTextDatum(middle_center);
@@ -1175,11 +1203,41 @@ void UiRenderer::renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
         float moonrise = fmodf(pi.sunrise_hr + pi.moon_phase * 24.0f, 24.0f);
         float moonset  = fmodf(moonrise + 12.4f, 24.0f);
 
-        const int horizonY = inner.y + (inner.h * 68) / 100;
-        const int skyH     = max(20, horizonY - inner.y - 10);
+        const int horizonY = inner.y + inner.h / 2;
+        const int skyH     = max(16, horizonY - inner.y - 8);
+        const int belowH   = max(16, xAxisR.y - horizonY - 8);
         const int x0       = inner.x + 2;
         const int w        = inner.w - 4;
         auto hrToX = [&](float hr) { return x0 + (int)roundf((constrain(hr, 0.0f, 24.0f) / 24.0f) * w); };
+
+        float sunDaySpan   = max(1.0f, pi.sunset_hr - pi.sunrise_hr);
+        float sunNightSpan = max(1.0f, 24.0f - sunDaySpan);
+        auto sunYAt = [&](float hr) -> int {
+            if (hr >= pi.sunrise_hr && hr <= pi.sunset_hr) {
+                float f = (hr - pi.sunrise_hr) / sunDaySpan;
+                return horizonY - (int)roundf(sinf(f * (float)M_PI) * skyH);
+            }
+            float el = (hr > pi.sunset_hr) ? (hr - pi.sunset_hr) : (24.0f - pi.sunset_hr + hr);
+            float f = constrain(el / sunNightSpan, 0.0f, 1.0f);
+            return horizonY + (int)roundf(sinf(f * (float)M_PI) * belowH);
+        };
+
+        float moonSpan = (moonset >= moonrise) ? (moonset - moonrise) : (24.0f - moonrise + moonset);
+        float moonDownSpan = max(1.0f, 24.0f - moonSpan);
+        auto isMoonUp = [&](float hr) -> bool {
+            return (moonset >= moonrise) ? (hr >= moonrise && hr <= moonset)
+                                         : (hr >= moonrise || hr <= moonset);
+        };
+        auto moonYAt = [&](float hr) -> int {
+            if (isMoonUp(hr) && moonSpan > 0.5f) {
+                float el = (hr >= moonrise) ? (hr - moonrise) : (24.0f - moonrise + hr);
+                float f = constrain(el / moonSpan, 0.0f, 1.0f);
+                return horizonY - (int)roundf(sinf(f * (float)M_PI) * (skyH * 0.80f));
+            }
+            float el = (hr >= moonset) ? (hr - moonset) : (24.0f - moonset + hr);
+            float f = constrain(el / moonDownSpan, 0.0f, 1.0f);
+            return horizonY + (int)roundf(sinf(f * (float)M_PI) * (belowH * 0.80f));
+        };
 
         // Horizon line + 00..24 axis markers
         cv.drawFastHLine(x0, horizonY, w, S6_BLACK);
@@ -1195,60 +1253,46 @@ void UiRenderer::renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
             cv.drawString(tLbl, tx, xAxisR.y + 2);
         }
 
-        // Smooth Sun Arc [sunrise..sunset]
-        int prevSx = hrToX(pi.sunrise_hr), prevSy = horizonY;
-        for (int s = 1; s <= 24; ++s) {
-            float f = (float)s / 24.0f;
-            float hr = pi.sunrise_hr + f * (pi.sunset_hr - pi.sunrise_hr);
-            int sx = hrToX(hr);
-            int sy = horizonY - (int)roundf(sinf(f * (float)M_PI) * skyH);
-            cv.drawWideLine(prevSx, prevSy, sx, sy, 2.0f, S6_RED);
+        // Full 24h Sun path (solid Red above horizon, dotted Red below horizon)
+        int prevSx = hrToX(0.0f), prevSy = sunYAt(0.0f);
+        for (int s = 1; s <= 48; ++s) {
+            float hr = (float)s * 0.5f;
+            int sx = hrToX(hr), sy = sunYAt(hr);
+            bool above = (hr >= pi.sunrise_hr && hr <= pi.sunset_hr);
+            if (above || (s & 1)) cv.drawWideLine(prevSx, prevSy, sx, sy, above ? 2.0f : 1.2f, S6_RED);
             prevSx = sx; prevSy = sy;
         }
-        GfxWidgets::drawSunriseIcon(cv, hrToX(pi.sunrise_hr), horizonY + 10, S6_RED);
-        GfxWidgets::drawSunsetIcon(cv,  hrToX(pi.sunset_hr),  horizonY + 10, S6_BLUE);
+        GfxWidgets::drawSunriseIcon(cv, hrToX(pi.sunrise_hr), horizonY + 8, S6_RED);
+        GfxWidgets::drawSunsetIcon(cv,  hrToX(pi.sunset_hr),  horizonY + 8, S6_BLUE);
 
-        // Smooth Moon Arc [moonrise..moonset] (handles midnight wrap)
-        float moonSpan = (moonset >= moonrise) ? (moonset - moonrise) : (24.0f - moonrise + moonset);
-        int prevMx = hrToX(moonrise), prevMy = horizonY;
-        for (int s = 1; s <= 24; ++s) {
-            float f = (float)s / 24.0f;
-            float hr = fmodf(moonrise + f * moonSpan, 24.0f);
-            int mx = hrToX(hr);
-            int my = horizonY - (int)roundf(sinf(f * (float)M_PI) * (skyH * 0.78f));
-            if (abs(mx - prevMx) < w / 2 && (s & 1)) {
-                cv.drawWideLine(prevMx, prevMy, mx, my, 1.8f, S6_BLUE);
+        // Full 24h Moon path (dashed Blue above horizon, sparser Blue below horizon)
+        int prevMx = hrToX(0.0f), prevMy = moonYAt(0.0f);
+        for (int s = 1; s <= 48; ++s) {
+            float hr = (float)s * 0.5f;
+            int mx = hrToX(hr), my = moonYAt(hr);
+            bool above = isMoonUp(hr);
+            if ((above && (s & 1)) || (!above && (s % 3 == 0))) {
+                cv.drawWideLine(prevMx, prevMy, mx, my, above ? 1.8f : 1.1f, S6_BLUE);
             }
             prevMx = mx; prevMy = my;
         }
 
-        // Current Sun & Moon positions on the timeline (only drawn when above the horizon)
+        // Current Sun & Moon locations at their current 24h elevations (always shown)
         float nowHr = (state.trends_day_offset == 0) ? ((float)nowTm.tm_hour + (float)nowTm.tm_min / 60.0f) : 12.0f;
         int nowX = hrToX(nowHr);
-        for (int gy = inner.y; gy < horizonY + 14; gy += 4) cv.drawPixel(nowX, gy, S6_BLACK);
+        for (int gy = inner.y; gy < xAxisR.y; gy += 4) cv.drawPixel(nowX, gy, S6_BLACK);
 
-        // Sun picture (only if currently above the horizon: sunrise <= nowHr <= sunset)
-        if (nowHr >= pi.sunrise_hr && nowHr <= pi.sunset_hr && pi.sunset_hr > pi.sunrise_hr) {
-            float f = (nowHr - pi.sunrise_hr) / (pi.sunset_hr - pi.sunrise_hr);
-            int sunY = horizonY - (int)roundf(sinf(f * (float)M_PI) * skyH);
-            cv.fillCircle(nowX, sunY, 7, S6_YELLOW);
-            cv.drawCircle(nowX, sunY, 7, S6_RED);
-            for (int k = 0; k < 8; ++k) {
-                float a = k * 0.785398f;
-                cv.drawLine(nowX + (int)roundf(9 * cosf(a)), sunY + (int)roundf(9 * sinf(a)),
-                            nowX + (int)roundf(11 * cosf(a)), sunY + (int)roundf(11 * sinf(a)), S6_RED);
-            }
+        int sunY = sunYAt(nowHr);
+        cv.fillCircle(nowX, sunY, 7, S6_YELLOW);
+        cv.drawCircle(nowX, sunY, 7, S6_RED);
+        for (int k = 0; k < 8; ++k) {
+            float a = k * 0.785398f;
+            cv.drawLine(nowX + (int)roundf(9 * cosf(a)), sunY + (int)roundf(9 * sinf(a)),
+                        nowX + (int)roundf(11 * cosf(a)), sunY + (int)roundf(11 * sinf(a)), S6_RED);
         }
 
-        // Moon picture (only if currently above the horizon: moonrise..moonset)
-        bool moonUp = (moonset >= moonrise) ? (nowHr >= moonrise && nowHr <= moonset)
-                                            : (nowHr >= moonrise || nowHr <= moonset);
-        if (moonUp && moonSpan > 0.5f) {
-            float el = (nowHr >= moonrise) ? (nowHr - moonrise) : (24.0f - moonrise + nowHr);
-            float f = constrain(el / moonSpan, 0.0f, 1.0f);
-            int moonY = horizonY - (int)roundf(sinf(f * (float)M_PI) * (skyH * 0.78f));
-            GfxWidgets::drawMoonPhase(cv, nowX, moonY, 7, pi.moon_phase, false);
-        }
+        int moonY = moonYAt(nowHr);
+        GfxWidgets::drawMoonPhase(cv, nowX, moonY, 7, pi.moon_phase, false);
     }
 
     GfxWidgets::drawAppDock(cv, AppView::TRENDS, "Prev Day");

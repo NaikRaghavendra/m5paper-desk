@@ -485,13 +485,14 @@ static bool tryGenerateImageModelOnDevice(ConfigManager& cfgMgr, ContentStore& s
     client.setCACertBundle(rootca_crt_bundle_start);
     HTTPClient http;
     http.setTimeout(30000);
-    const char* urls[2] = {
+    const char* urls[3] = {
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image-preview:generateContent"
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image-preview:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent"
     };
     int code = -1;
     String resp;
-    for (int u = 0; u < 2; ++u) {
+    for (int u = 0; u < 3; ++u) {
         Serial.printf("[ART-IMG] Trying %s...\n", urls[u]);
         if (!http.begin(client, urls[u])) continue;
         http.addHeader("Content-Type", "application/json");
@@ -542,7 +543,22 @@ static bool tryGenerateImageModelOnDevice(ConfigManager& cfgMgr, ContentStore& s
         float sc = (pw > 0 && ph > 0) ? max((float)SCREEN_W / (float)pw, (float)SCREEN_H / (float)ph) : 1.0f;
         drawn = cv.drawPng(imgBuf, imgLen, SCREEN_W / 2, SCREEN_H / 2, SCREEN_W, SCREEN_H, 0, 0, sc, sc, datum_t::middle_center);
     } else {
-        drawn = cv.drawJpg(imgBuf, imgLen, 0, 0, SCREEN_W, SCREEN_H, 0, 0, 0.0f, 0.0f, datum_t::top_left);
+        uint16_t jw = 0, jh = 0;
+        for (size_t p = 2; p + 8 < imgLen; ) {
+            if (imgBuf[p] != 0xFF) { ++p; continue; }
+            uint8_t marker = imgBuf[p + 1];
+            if (marker == 0xC0 || marker == 0xC2) {
+                jh = ((uint16_t)imgBuf[p + 5] << 8) | imgBuf[p + 6];
+                jw = ((uint16_t)imgBuf[p + 7] << 8) | imgBuf[p + 8];
+                break;
+            }
+            if (marker == 0xD8 || marker == 0xD9 || marker == 0x00) { p += 2; continue; }
+            uint16_t segLen = ((uint16_t)imgBuf[p + 2] << 8) | imgBuf[p + 3];
+            if (segLen < 2) break;
+            p += 2 + segLen;
+        }
+        float sc = (jw > 0 && jh > 0) ? max((float)SCREEN_W / (float)jw, (float)SCREEN_H / (float)jh) : 1.0f;
+        drawn = cv.drawJpg(imgBuf, imgLen, SCREEN_W / 2, SCREEN_H / 2, SCREEN_W, SCREEN_H, 0, 0, sc, sc, datum_t::middle_center);
     }
     free(imgBuf);
 
@@ -591,26 +607,38 @@ static void drawStarBurst(M5Canvas& cv, int cx, int cy, int ro, int ri, int n, u
 static void drawGreetingText(M5Canvas& cv, const char* title, const char* sub,
                              int cx, int ty, uint16_t col, uint16_t haloCol) {
     if (title && title[0]) {
-        cv.setFont(&fonts::FreeSerifBold24pt7b);
-        if (cv.textWidth(title) > 540) cv.setFont(&fonts::FreeSerifBold18pt7b);
+        const lgfx::IFont* tFonts[4] = {
+            &fonts::FreeSerifBold24pt7b, &fonts::FreeSerifBold18pt7b,
+            &fonts::FreeSerifBold12pt7b, &fonts::FreeSerifBold9pt7b
+        };
+        const lgfx::IFont* tf = tFonts[3];
+        for (int i = 0; i < 4; ++i) {
+            cv.setFont(tFonts[i]);
+            if (cv.textWidth(title) <= SCREEN_W - 40) { tf = tFonts[i]; break; }
+        }
+        cv.setFont(tf);
+        int tw = (int)cv.textWidth(title);
+        int tcx = constrain(cx, 20 + tw / 2, SCREEN_W - 20 - tw / 2);
         cv.setTextDatum(middle_center);
         cv.setTextColor(haloCol);
         for (int dx = -2; dx <= 2; ++dx)
             for (int dy = -2; dy <= 2; ++dy)
-                if (dx || dy) cv.drawString(title, cx + dx, ty + dy);
+                if (dx || dy) cv.drawString(title, tcx + dx, ty + dy);
         cv.setTextColor(col);
-        cv.drawString(title, cx, ty);
+        cv.drawString(title, tcx, ty);
     }
     if (sub && sub[0]) {
         cv.setFont(&fonts::FreeSansBold12pt7b);
-        if (cv.textWidth(sub) > 540) cv.setFont(&fonts::FreeSansBold9pt7b);
+        if (cv.textWidth(sub) > SCREEN_W - 40) cv.setFont(&fonts::FreeSansBold9pt7b);
+        int sw = (int)cv.textWidth(sub);
+        int scx = constrain(cx, 20 + sw / 2, SCREEN_W - 20 - sw / 2);
         cv.setTextDatum(middle_center);
         cv.setTextColor(haloCol);
         for (int dx = -1; dx <= 1; ++dx)
             for (int dy = -1; dy <= 1; ++dy)
-                if (dx || dy) cv.drawString(sub, cx + dx, ty + 34 + dy);
+                if (dx || dy) cv.drawString(sub, scx + dx, ty + 34 + dy);
         cv.setTextColor(col);
-        cv.drawString(sub, cx, ty + 34);
+        cv.drawString(sub, scx, ty + 34);
     }
 }
 
