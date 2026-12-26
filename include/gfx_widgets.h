@@ -95,7 +95,7 @@ void drawThermometerIcon(M5Canvas& cv, int x, int y, uint16_t color);
 void drawDropletIcon(M5Canvas& cv, int x, int y, uint16_t color);
 void drawHomeIcon(M5Canvas& cv, int x, int y, uint16_t color);
 void drawWindIcon(M5Canvas& cv, int x, int y, uint16_t color);
-void drawMoonPhase(M5Canvas& cv, int cx, int cy, int radius, float phase0to1, bool darkBg = false);
+void drawMoonPhase(M5Canvas& cv, int cx, int cy, int radius, float phase0to1, bool darkBg = false, uint16_t litColor = S6_YELLOW);
 void drawSoundWaveIcon(M5Canvas& cv, int cx, int cy, int radius, bool active);
 void drawLotusDivider(M5Canvas& cv, int cx, int y, int width);
 

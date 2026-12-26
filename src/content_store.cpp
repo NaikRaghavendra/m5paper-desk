@@ -302,6 +302,60 @@ bool ContentStore::resolveDailyArt(PhotoEntry& outEntry) {
     return false;
 }
 
+bool ContentStore::resolveDailyArtForDay(uint32_t dayStartEpoch, const char* ymd, uint16_t index,
+                                         PhotoEntry& outEntry, uint16_t& outCount) {
+    outCount = 0;
+    bool useSd = _sdAvailable;
+    fs::FS& fs = useSd ? (fs::FS&)SD : (fs::FS&)LittleFS;
+    String ymdPrefix = ymd ? String(ymd) : String("");
+    ymdPrefix.replace("-", "");
+
+    std::vector<String> names;
+    if (fs.exists("/daily_art")) {
+        File dir = fs.open("/daily_art");
+        if (dir && dir.isDirectory()) {
+            while (true) {
+                File f = dir.openNextFile();
+                if (!f) break;
+                if (!f.isDirectory()) {
+                    String name = String(f.name());
+                    int sl = name.lastIndexOf('/');
+                    if (sl >= 0) name = name.substring(sl + 1);
+                    if (name.endsWith(".s6")) {
+                        bool match = false;
+                        if (ymdPrefix.length() == 8 && name.startsWith(ymdPrefix + "_")) {
+                            match = true;
+                        } else if (dayStartEpoch > 1700000000UL && name.length() >= 13 && isdigit((unsigned char)name[0])) {
+                            uint32_t ep = (uint32_t)strtoul(name.c_str(), nullptr, 10);
+                            if (ep >= dayStartEpoch && ep < dayStartEpoch + 86400UL) match = true;
+                        }
+                        if (match) names.push_back(name);
+                    }
+                }
+                f.close();
+            }
+            dir.close();
+        }
+    }
+
+    if (names.empty()) {
+        if (resolveDailyArt(outEntry)) {
+            outCount = 1;
+            return true;
+        }
+        return false;
+    }
+
+    std::sort(names.begin(), names.end(), [](const String& a, const String& b) { return a > b; });
+    outCount = (uint16_t)names.size();
+    if (index == 0 && resolveDailyArt(outEntry)) {
+        return true;
+    }
+    String chosen = names[index % names.size()];
+    outEntry = {"/daily_art/" + chosen, chosen, useSd};
+    return true;
+}
+
 bool ContentStore::renderPhotoToCanvas(M5Canvas& canvas, const PhotoEntry& entry) {
     fs::FS& fs = entry.onSd ? (fs::FS&)SD : (fs::FS&)LittleFS;
     String low = entry.name;

@@ -105,7 +105,9 @@ int drawHeaderFitted(M5Canvas& cv, int x, int yCenter, int maxW, int maxH, const
         if (p.tithi_num15 >= 10) inkBounds(DEV_DIGIT + p.tithi_num15 / 10, useLg, minR, maxR);
     }
     int inkMid = (maxR >= minR) ? (minR + maxR + 1) / 2 : heightOf(useLg) / 2;
-    return drawHeader(cv, x, yCenter - inkMid, p, useLg, color);
+    int w = headerWidth(p, useLg);
+    int startX = x + (maxW > w ? (maxW - w) / 2 : 0);
+    return drawHeader(cv, startX, yCenter - inkMid, p, useLg, color);
 }
 
 }  // namespace PanchangDev

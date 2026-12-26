@@ -17,7 +17,7 @@ Firmware for the **M5Stack PaperColor (ESP32-S3, 600×400 Spectra 6 color e-ink)
 - **Photo Frame**: Upload `.s6` / `.png` images over Wi-Fi Setup Portal or Web Bluetooth (`web/ble_photo_uploader.html`), stored on **microSD** when inserted (with internal LittleFS fallback).
 - **Internet Radio**: MP3 stream player with saved station & volume persistence.
 - **Device Trends**: 4-quadrant area charts for onboard temperature, humidity, and battery level with 14-day navigation (persisted to SD/LittleFS).
-- **Daily AI Art (Optional)**: On-device festive greeting-card artwork generated directly via the **Gemini API** (`gemini-3.5-flash-lite`) with 4×4 Bayer-dithered gradients and geometric/woodblock/mandala styles, archived on SD/LittleFS with automatic 60% keep-latest pruning. *(This screen is automatically hidden unless a Gemini API key is saved in Setup.)*
+- **Daily AI Art**: On-device contextual greeting-card artwork generated via **Pollinations.ai** (no API key required; adapts to local time-of-day, season, festivals/events, and city, with optional **Gemini API** key for enhanced prompt generation and fallback), Floyd-Steinberg dithered to Spectra 6, archived on SD/LittleFS with automatic 60% keep-latest pruning, and browsable across today's generations.
 
 ---
 

@@ -29,6 +29,8 @@ public:
     // Photo Frame (internal LittleFS `/photos/` + optional microSD `/photos/`)
     std::vector<PhotoEntry> listPhotos();
     bool resolveDailyArt(PhotoEntry& outEntry);
+    bool resolveDailyArtForDay(uint32_t dayStartEpoch, const char* ymd, uint16_t index,
+                               PhotoEntry& outEntry, uint16_t& outCount);
     bool renderPhotoToCanvas(M5Canvas& canvas, const PhotoEntry& entry);
     bool saveS6Photo(const String& filename, const uint8_t* data, size_t len, bool preferSd = true);
     bool saveDailyArtGeneration(const String& ymd, uint32_t epoch, const uint8_t* data, size_t len);

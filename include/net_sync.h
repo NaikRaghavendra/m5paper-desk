@@ -34,7 +34,8 @@ public:
 
 private:
     bool generateDailyArtOnDevice(ConfigManager& cfgMgr, ContentStore& store,
-                                  const DeviceConfig& cfg, const char* ymd, bool force,
+                                  const DeviceConfig& cfg, const struct tm& nowTm,
+                                  const char* ymd, bool force,
                                   char* errOut, size_t errSz);
     bool fetchSingleCityWeather(const CityConfig& city, CityWeather& out);
     bool fetchSingleRssFeed(const NewsSourceConfig& src, NewsCache& outCache, size_t maxItems);

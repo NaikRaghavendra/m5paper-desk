@@ -1,4 +1,5 @@
 #include "ui_renderer.h"
+#include "fonts_de.h"
 #include "gfx_widgets.h"
 #include "panchang.h"
 #include "panchang_dev.h"
@@ -49,7 +50,7 @@ void UiRenderer::renderCurrentScreen(M5Canvas& cv, const DeviceConfig& cfg,
         return;
     }
 
-    GfxWidgets::setDailyArtEnabled(state.has_gemini_key);
+    GfxWidgets::setDailyArtEnabled(true);
     switch (state.current_view) {
         case AppView::DASHBOARD:  renderDashboard(cv, cfg, state, nowTm, weather, news, store); break;
         case AppView::CALENDAR:   renderCalendar(cv, cfg, state, nowTm); break;
@@ -71,82 +72,66 @@ void UiRenderer::renderCurrentScreen(M5Canvas& cv, const DeviceConfig& cfg,
 // ============================================================================
 void UiRenderer::drawTopStatusBar(M5Canvas& cv, const DeviceConfig& cfg,
                                   const RuntimeState& state, const struct tm& nowTm) {
-    cv.fillRect(0, 0, SCREEN_W, 38, S6_BLACK);
-    cv.drawFastHLine(0, 38, SCREEN_W, S6_BLUE);
-    cv.drawFastHLine(0, 39, SCREEN_W, S6_BLUE);
+    cv.fillRect(0, 0, SCREEN_W, 36, S6_BLACK);
+    cv.drawFastHLine(0, 36, SCREEN_W, S6_BLUE);
+    cv.drawFastHLine(0, 37, SCREEN_W, S6_BLUE);
 
     PanchangInfo p = Panchang::compute(nowTm, cfg.cities[cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0], 0);
 
     using GfxWidgets::Rect;
-    GfxWidgets::Rect bar = {0, 0, SCREEN_W, 38};
+    // Fixed-size regions across 600x36 bar, 2px horizontal gaps, full height (y=0..35, h=36, cy=18)
+    const Rect moonR     = {  2, 0,  24, 36};
+    const Rect dateR     = { 28, 0, 152, 36};
+    const Rect panchangR = {182, 0, 147, 36};
 
-    // Reserve right-side button notches (Btn A @ 544, Btn B @ 458) & partition right icons
-    Rect wifiR = bar.takeRight(39); // 561..600 (right of Btn A notch)
-    bar.takeRight(34);              // 527..561 (Btn A notch)
-    Rect batR  = bar.takeRight(52); // 475..527 (between Btn B and Btn A)
-    bar.takeRight(34);              // 441..475 (Btn B notch)
+    // Composite Temperature region (Thermometer icon + text)
+    const Rect tempIconR = {331, 0,  14, 36};
+    const Rect tempTextR = {347, 0,  34, 36};
+    // Composite Humidity region (Droplet icon + text)
+    const Rect humIconR  = {383, 0,  14, 36};
+    const Rect humTextR  = {399, 0,  40, 36};
 
-    // Left group: Moon + Date + Divider (all vertically centered on bar.cy() = 19)
-    Rect moonR = bar.takeLeft(28, 4);
-    GfxWidgets::drawMoonPhase(cv, moonR.cx() + 4, moonR.cy(), 8, p.moon_phase, true);
+    // Hardware scroll buttons at x=441..475 (Btn B @ 458) and x=527..561 (Btn A @ 544)
+    const Rect batR      = {477, 0,  48, 36};
+    const Rect wifiR     = {563, 0,  35, 36};
 
+    // 1. Moon phase
+    GfxWidgets::drawMoonPhase(cv, moonR.cx(), moonR.cy(), 10, p.moon_phase, true);
+
+    // 2. Date (auto-fitted vertically & horizontally inside dateR)
     char dateBuf[24];
     snprintf(dateBuf, sizeof(dateBuf), "%s %02d %s",
              WEEKDAYS_SHORT[constrain(nowTm.tm_wday, 0, 6)], nowTm.tm_mday,
              MONTHS_SHORT[constrain(nowTm.tm_mon, 0, 11)]);
-    cv.setFont(&fonts::FreeSansBold9pt7b);
-    // Use baseline_left at cy + capHeight/2 (19 + 6 = 25) so uppercase/digits center on y=19
-    const int capBaselineY = bar.cy() + 6;
-    Rect dateR = bar.takeLeft((int)cv.textWidth(dateBuf) + 4, 4);
-    cv.setTextDatum(baseline_left);
-    cv.setTextColor(S6_WHITE);
-    cv.drawString(dateBuf, dateR.x, capBaselineY);
+    GfxWidgets::drawFittedInRect(cv, dateR, String(dateBuf), S6_WHITE, middle_center);
 
-    Rect divR = bar.takeLeft(4, 4);
-    cv.drawFastVLine(divR.cx(), 10, 18, S6_BLUE);
+    // 3. Devanagari Panchangam
+    PanchangDev::drawHeaderFitted(cv, panchangR.x, panchangR.cy(), panchangR.w, panchangR.h, p, S6_YELLOW);
 
-    // SHT40 indoor climate on the right of remaining bar (dynamically measured so nothing collides)
+    // 5. Composite Temperature (Thermometer icon + auto-fitted text) & Humidity (Droplet icon + auto-fitted text)
     if (state.sht.valid) {
-        char tBuf[12], hBuf[12];
-        snprintf(tBuf, sizeof(tBuf), "%.0f", state.sht.temp_c);
+        GfxWidgets::drawThermometerIcon(cv, tempIconR.cx() - 6, tempIconR.cy() - 8, S6_YELLOW);
+        char tBuf[12];
+        snprintf(tBuf, sizeof(tBuf), "%.0f\xC2\xB0", state.sht.temp_c);
+        GfxWidgets::drawFittedInRect(cv, tempTextR, String(tBuf), S6_WHITE, middle_center);
+
+        GfxWidgets::drawDropletIcon(cv, humIconR.cx() - 6, humIconR.cy() - 8, S6_BLUE);
+        char hBuf[12];
         snprintf(hBuf, sizeof(hBuf), "%.0f%%", state.sht.humidity);
-        cv.setFont(&fonts::FreeSansBold9pt7b);
-        int tW = (int)cv.textWidth(tBuf) + 8; // + degree ring
-        int hW = (int)cv.textWidth(hBuf) + 2;
-        int shtW = 18 + 4 + tW + 8 + 12 + 4 + hW + 4;
-        Rect shtR = bar.takeRight(shtW, 6);
-
-        Rect homeIcR = shtR.takeLeft(18, 4);
-        Rect tempR   = shtR.takeLeft(tW, 8);
-        Rect dropIcR = shtR.takeLeft(12, 4);
-        Rect humR    = shtR;
-
-        GfxWidgets::drawHomeIcon(cv, homeIcR.x, homeIcR.cy() - 9, S6_YELLOW);
-        cv.setFont(&fonts::FreeSansBold9pt7b);
-        cv.setTextDatum(baseline_left);
-        cv.setTextColor(S6_WHITE);
-        cv.drawString(tBuf, tempR.x, capBaselineY);
-        int degX = tempR.x + (int)cv.textWidth(tBuf) + 4;
-        int degY = capBaselineY - 10;
-        cv.drawCircle(degX, degY, 2, S6_WHITE);
-
-        GfxWidgets::drawDropletIcon(cv, dropIcR.x, dropIcR.cy() - 8, S6_BLUE);
-        cv.setTextDatum(baseline_left);
-        cv.setTextColor(S6_WHITE);
-        cv.drawString(hBuf, humR.x, capBaselineY);
+        GfxWidgets::drawFittedInRect(cv, humTextR, String(hBuf), S6_WHITE, middle_center);
     }
 
-    // Remaining space in bar belongs exclusively to Devanagari Panchangam header
-    PanchangDev::drawHeaderFitted(cv, bar.x, bar.cy(), bar.w, bar.h, p, S6_YELLOW);
-
+    // 6. Battery
     int batW = state.usb_powered ? 37 : 29;
     GfxWidgets::drawBatteryIcon(cv, batR.cx() - batW / 2, batR.cy() - 7,
                                 state.battery_pct >= 0 ? state.battery_pct : 50,
                                 state.usb_powered);
 
+    // 7. Top scroll button notches (not vertically aligned to bar)
     bool volMode = (state.current_view == AppView::RADIO && state.radio_playing);
     GfxWidgets::drawTopButtonHints(cv, volMode);
 
+    // 8. Wi-Fi
     GfxWidgets::drawWifiIcon(cv, wifiR.cx() - 12, wifiR.cy() - 11,
                              state.wifi_connected || (state.wifi_configured && state.last_sync_ok),
                              state.wifi_configured);
@@ -452,16 +437,16 @@ void UiRenderer::renderCalendar(M5Canvas& cv, const DeviceConfig& cfg,
     const float monthPct = ((float)(mon - 1) + (float)day / (float)dim) * 100.0f / 12.0f;
     const float dayPct   = (float)day * 100.0f / (float)dim;
 
-    // Left: Crisp Monthly Calendar Grid
+    // Left: Crisp Monthly Calendar Grid aligned to standard CONTENT_RECT (14..586, 44..358)
     char hdr[32];
     snprintf(hdr, sizeof(hdr), "%s  %04d", MONTHS_FULL[constrain(mon - 1, 0, 11)], year);
     cv.setFont(&fonts::FreeSansBold12pt7b);
     cv.setTextDatum(top_left);
     cv.setTextColor(S6_BLUE);
-    cv.drawString(hdr, 18, 46);
+    cv.drawString(hdr, 14, 44);
 
     static const char* const colNames[7] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
-    const int gx = 16;
+    const int gx = 14;
     const int gy = 80;
     const int cellW = 46;
     const int cellH = 38;
@@ -698,12 +683,14 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
     uint8_t totalPages = max((uint8_t)1, (uint8_t)((news.count + perPage - 1) / perPage));
     uint8_t page = state.news_page % totalPages;
 
-    // Header strip (full width; only rows intersecting notch y=160..228 wrap left of x=568)
-    const int maxR = 584;
+    // Standard content rectangle across all screens: x=14..586 (572w), y=44..358 (314h)
+    GfxWidgets::Rect content = {14, 44, SCREEN_W - 28, SCREEN_H - 86};
+    GfxWidgets::Rect hdrR = content.takeTop(24, 6);
+
     cv.setFont(&fonts::FreeSansBold12pt7b);
     cv.setTextDatum(middle_left);
     cv.setTextColor(S6_RED);
-    cv.drawString("HEADLINES", 16, 52);
+    cv.drawString("HEADLINES", hdrR.x, hdrR.cy());
 
     char pbuf[32];
     snprintf(pbuf, sizeof(pbuf), "%u / %u  %s", page + 1, totalPages,
@@ -711,8 +698,8 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
     cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_right);
     cv.setTextColor(S6_BLUE);
-    cv.drawString(pbuf, maxR, 52);
-    cv.drawFastHLine(16, 66, maxR - 16, S6_BLACK);
+    cv.drawString(pbuf, hdrR.right(), hdrR.cy());
+    cv.drawFastHLine(hdrR.x, hdrR.bottom() + 2, hdrR.w, S6_BLACK);
 
     if (news.count == 0) {
         cv.setFont(&fonts::FreeSansBold12pt7b);
@@ -724,7 +711,7 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
         GfxWidgets::drawArrowIcon(cv, 300, 214, 2, S6_BLACK);
         GfxWidgets::drawGearIcon(cv, 336, 214, S6_BLUE, S6_WHITE);
     } else {
-        GfxWidgets::Rect listBox = {16, 74, maxR - 16, 280};
+        GfxWidgets::Rect listBox = content;
         for (uint8_t i = 0; i < perPage; ++i) {
             uint8_t idx = page * perPage + i;
             if (idx >= news.count) break;
@@ -736,23 +723,51 @@ void UiRenderer::renderNews(M5Canvas& cv, const DeviceConfig& cfg,
             if (strcmp(item.region, "IN") == 0) { bg = S6_GREEN; fg = S6_WHITE; }
             else if (strcmp(item.region, "DE") == 0) { bg = S6_YELLOW; fg = S6_BLACK; }
 
-            GfxWidgets::Rect leftCol = rowR.takeLeft(78, 8);
-            cv.fillRoundRect(leftCol.x, leftCol.y + 4, 42, 20, 5, bg);
-            cv.drawRoundRect(leftCol.x, leftCol.y + 4, 42, 20, 5, S6_BLACK);
-            GfxWidgets::drawFittedInRect(cv, {leftCol.x, leftCol.y + 4, 42, 20}, String(item.region), fg, middle_center);
+            GfxWidgets::Rect leftCol = rowR.takeLeft(44, 10);
+            int badgeY = rowR.y + max(0, (rowR.h - 22) / 2);
+            cv.fillRoundRect(leftCol.x, badgeY, 42, 22, 5, bg);
+            cv.drawRoundRect(leftCol.x, badgeY, 42, 22, 5, S6_BLACK);
+            GfxWidgets::drawFittedInRect(cv, {leftCol.x, badgeY, 42, 22}, String(item.region), fg, middle_center);
 
-            // Small source label right below the country badge
-            cv.setFont(&fonts::Font0);
-            GfxWidgets::drawWrappedText(cv, leftCol.x, leftCol.y + 30, leftCol.w, 2, 11, String(item.source), S6_BLUE);
-
-            // Consistent font across all headlines on the right area (up to 3 lines so complete headline fits)
-            cv.setFont(&fonts::FreeSansBold9pt7b);
-            GfxWidgets::drawWrappedText(cv, rowR.x, rowR.y + 2, rowR.w, 3, 20, String(item.title), S6_BLACK);
+            // Vertically centered headline on the right area (consistent German-capable 9pt font, up to 3 lines)
+            cv.setFont(&FreeSansBoldDe9pt);
+            const int lineH = 20;
+            std::vector<String> lines;
+            String cur;
+            int wStart = 0;
+            String titleStr(item.title);
+            while (wStart < (int)titleStr.length()) {
+                while (wStart < (int)titleStr.length() && titleStr[wStart] == ' ') wStart++;
+                if (wStart >= (int)titleStr.length()) break;
+                int wEnd = titleStr.indexOf(' ', wStart);
+                if (wEnd < 0) wEnd = titleStr.length();
+                String word = titleStr.substring(wStart, wEnd);
+                String trial = cur.length() ? (cur + " " + word) : word;
+                if ((int)cv.textWidth(trial) <= rowR.w) {
+                    cur = trial;
+                } else {
+                    if (cur.length()) {
+                        lines.push_back(cur);
+                        if ((int)lines.size() >= 3) { cur = ""; break; }
+                    }
+                    cur = word;
+                }
+                wStart = wEnd + 1;
+            }
+            if (cur.length() && (int)lines.size() < 3) lines.push_back(cur);
+            int totalH = (int)lines.size() * lineH;
+            int ty = rowR.y + max(0, (rowR.h - totalH) / 2);
+            cv.setTextDatum(top_left);
+            cv.setTextColor(S6_BLACK);
+            for (const auto& ln : lines) {
+                cv.drawString(ln, rowR.x, ty);
+                ty += lineH;
+            }
 
             if (i < perPage - 1) {
                 int divY = rowR.bottom() + 3;
-                int divR = (divY >= 158 && divY <= 230) ? 570 : maxR;
-                cv.drawFastHLine(16, divY, divR - 16, S6_BLACK);
+                int divR = (divY >= 158 && divY <= 230) ? 570 : content.right();
+                cv.drawFastHLine(content.x, divY, divR - content.x, S6_BLACK);
             }
         }
     }
@@ -772,21 +787,21 @@ void UiRenderer::renderDictionary(M5Canvas& cv, const DeviceConfig& cfg,
     GermanWord gw;
     bool ok = store.loadGermanWord(seed, state.dict_offset, gw);
 
-    // Subtle German tricolor stripe graphic on top-left (Black / Red / Yellow)
-    cv.fillRect(16, 48, 28, 6, S6_BLACK);
-    cv.fillRect(16, 54, 28, 6, S6_RED);
-    cv.fillRect(16, 60, 28, 6, S6_YELLOW);
-    cv.drawRect(16, 48, 28, 18, S6_BLACK);
+    // Subtle German tricolor stripe graphic on top-left aligned to CONTENT_RECT (14..586, 44..358)
+    cv.fillRect(14, 44, 28, 6, S6_BLACK);
+    cv.fillRect(14, 50, 28, 6, S6_RED);
+    cv.fillRect(14, 56, 28, 6, S6_YELLOW);
+    cv.drawRect(14, 44, 28, 18, S6_BLACK);
 
     cv.setFont(&fonts::FreeSansBold12pt7b);
     cv.setTextDatum(middle_left);
     cv.setTextColor(S6_BLUE);
-    cv.drawString("DE", 54, 57);
-    GfxWidgets::drawArrowIcon(cv, 96, 57, 2, S6_BLUE);
-    cv.drawString("EN", 108, 57);
+    cv.drawString("DE", 52, 53);
+    GfxWidgets::drawArrowIcon(cv, 94, 53, 2, S6_BLUE);
+    cv.drawString("EN", 106, 53);
 
-    const int cardX = 16;
-    const int cardW = 568; // 16..584 full width (white-halo notch cuts cleanly into right padding)
+    const int cardX = 14;
+    const int cardW = SCREEN_W - 28; // 14..586 (572px, consistent CONTENT_RECT)
 
     if (ok) {
         char idxBuf[20];
@@ -1067,17 +1082,17 @@ void UiRenderer::renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
         Rect qR = quads[m];
         cv.drawRoundRect(qR.x, qR.y, qR.w, qR.h, 8, S6_BLACK);
 
-        // Compact icon badge in top-left corner of quadrant
-        if (m == 0)      GfxWidgets::drawThermometerIcon(cv, qR.x + 8, qR.y + 6, S6_RED);
-        else if (m == 1) GfxWidgets::drawDropletIcon(cv, qR.x + 8, qR.y + 6, S6_BLUE);
-        else             GfxWidgets::drawBatteryIcon(cv, qR.x + 6, qR.y + 7, max(0, state.battery_pct), state.usb_powered);
+        // Compact icon badge in top-right corner of quadrant
+        if (m == 0)      GfxWidgets::drawThermometerIcon(cv, qR.right() - 20, qR.y + 6, S6_RED);
+        else if (m == 1) GfxWidgets::drawDropletIcon(cv, qR.right() - 20, qR.y + 6, S6_BLUE);
+        else             GfxWidgets::drawBatteryIcon(cv, qR.right() - (state.usb_powered ? 43 : 35), qR.y + 7,
+                                                     max(0, state.battery_pct), state.usb_powered);
 
         // Reserve left Y-axis strip (32px) and bottom X-axis strip (14px)
         Rect inner = qR.inset(6, 6);
         Rect yAxisR = inner.takeLeft(32, 4);
         Rect xAxisR = inner.takeBottom(13, 2);
         Rect plotR  = inner;
-        yAxisR.takeTop(18); // clear top-left icon
 
         // Collect valid points
         float vals[96], xs[96];
@@ -1292,7 +1307,7 @@ void UiRenderer::renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
         }
 
         int moonY = moonYAt(nowHr);
-        GfxWidgets::drawMoonPhase(cv, nowX, moonY, 7, pi.moon_phase, false);
+        GfxWidgets::drawMoonPhase(cv, nowX, moonY, 7, pi.moon_phase, false, S6_BLUE);
     }
 
     GfxWidgets::drawAppDock(cv, AppView::TRENDS, "Prev Day");
@@ -1304,10 +1319,23 @@ void UiRenderer::renderTrends(M5Canvas& cv, const DeviceConfig& cfg,
 void UiRenderer::renderDailyArt(M5Canvas& cv, const DeviceConfig& cfg,
                                 const RuntimeState& state, const struct tm& nowTm,
                                 ContentStore& store) {
+    struct tm dayTm = nowTm;
+    dayTm.tm_hour = 0; dayTm.tm_min = 0; dayTm.tm_sec = 0;
+    uint32_t todayStart = (uint32_t)mktime(&dayTm);
+    char ymd[16];
+    snprintf(ymd, sizeof(ymd), "%04d-%02d-%02d", nowTm.tm_year + 1900, nowTm.tm_mon + 1, nowTm.tm_mday);
+
     PhotoEntry daily;
-    if (store.resolveDailyArt(daily) && store.renderPhotoToCanvas(cv, daily)) {
-        // Subtle right-edge C refresh hint so user knows C regenerates today's art
-        GfxWidgets::drawRightButtonHint(cv, "Refresh");
+    uint16_t totalToday = 0;
+    if (store.resolveDailyArtForDay(todayStart, ymd, state.daily_art_offset, daily, totalToday) &&
+        store.renderPhotoToCanvas(cv, daily)) {
+        char hint[20];
+        if (totalToday > 1) {
+            snprintf(hint, sizeof(hint), "Next %u/%u", (unsigned)((state.daily_art_offset % totalToday) + 1), (unsigned)totalToday);
+        } else {
+            snprintf(hint, sizeof(hint), "Refresh");
+        }
+        GfxWidgets::drawRightButtonHint(cv, hint);
         return;
     }
 

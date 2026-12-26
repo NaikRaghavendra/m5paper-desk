@@ -148,17 +148,20 @@ canvas{max-width:100%;border:1px solid #111;border-radius:8px;background:#fff}
           </div>
           <div><label>Custom POSIX TZ</label><input id="tzPosix"></div>
           <div><label>TZ Short Label</label><input id="tzLabel" placeholder="IST / CET"></div>
-          <div><label>Refresh Interval (min, >=30)</label><input id="refMin" type="number" min="30" max="180"></div>
+          <div><label>Display Refresh (min, >=30; Trends log every 30m)</label><input id="refMin" type="number" min="30" max="180"></div>
           <div><label>Wi-Fi Sync Every (hours)</label><input id="syncHr" type="number" min="1" max="24"></div>
           <div><label>Quiet Hours Start (0-23)</label><input id="qStart" type="number" min="0" max="23"></div>
           <div><label>Quiet Hours End (0-23)</label><input id="qEnd" type="number" min="0" max="23"></div>
           <div><label>SHT40 Temp Offset (°C)</label><input id="shtOff" type="number" step="0.1" min="-10" max="10"></div>
-          <div><label>Gemini API Key (On-Device NVS: <span id="geminiKeyHint" class="muted">checking...</span>)</label><input id="geminiKey" type="password" autocomplete="off" placeholder="AIza... or AQ.... (enables Daily AI Art)"></div>
+          <div><label>Gemini API Key (Optional — Pollinations works without a key; NVS: <span id="geminiKeyHint" class="muted">checking...</span>)</label>
+            <div class="row"><input id="geminiKey" type="password" autocomplete="off" placeholder="AIza... (optional: enhances prompt &amp; fallback)" style="flex:1"><button type="button" class="sec" onclick="clearGeminiKey()">Clear</button></div>
+          </div>
           <div><label>Options</label>
             <div class="row" style="padding-top:6px">
               <label><input type="checkbox" id="qEnabled" style="width:auto"> Quiet Hours</label>
               <label><input type="checkbox" id="deepSleep" style="width:auto"> Battery Deep Sleep</label>
               <label><input type="checkbox" id="sndFb" style="width:auto"> Button Ticks</label>
+              <label><input type="checkbox" id="artAutoGen" style="width:auto"> Daily Art on Visit</label>
             </div>
           </div>
         </div>
@@ -298,6 +301,7 @@ function renderConfigForm(){
   document.getElementById('qEnabled').checked=!!cfg.quiet_hours_enabled;
   document.getElementById('deepSleep').checked=!!cfg.deep_sleep_on_battery;
   document.getElementById('sndFb').checked=!!cfg.sound_feedback;
+  document.getElementById('artAutoGen').checked=(cfg.daily_art_auto_gen!==false);
 
   initCityPresets();
 
@@ -492,8 +496,17 @@ async function saveAllConfig(){
   cfg.quiet_hours_enabled=document.getElementById('qEnabled').checked;
   cfg.deep_sleep_on_battery=document.getElementById('deepSleep').checked;
   cfg.sound_feedback=document.getElementById('sndFb').checked;
+  cfg.daily_art_auto_gen=document.getElementById('artAutoGen').checked;
   const r=await api('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)});
   toast(r.ok?'Configuration saved!':'Save failed');
+}
+
+async function clearGeminiKey(){
+  const gr=await api('/api/gemini/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:''})});
+  const gs=await gr.json().catch(()=>({}));
+  document.getElementById('geminiKeyHint').textContent=gs.hint||'Not set';
+  document.getElementById('geminiKey').value='';
+  toast(gr.ok?'Gemini key cleared':'Clear failed');
 }
 
 async function scanWifi(){

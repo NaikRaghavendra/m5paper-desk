@@ -465,6 +465,11 @@ static void ditherCanvasToS6(M5Canvas& cv, uint8_t* out) {
     free(errNxt);
 }
 
+static bool decodeImageAndSaveDailyArt(ConfigManager& cfgMgr, ContentStore& store,
+                                         const char* ymd, uint32_t epoch,
+                                         const uint8_t* imgBuf, size_t imgLen,
+                                         const char* greetingTitle);
+
 static bool tryGenerateImageModelOnDevice(ConfigManager& cfgMgr, ContentStore& store,
                                           const String& apiKey, const char* ymd,
                                           const CityConfig& city, bool force) {
@@ -504,6 +509,8 @@ static bool tryGenerateImageModelOnDevice(ConfigManager& cfgMgr, ContentStore& s
             http.end();
             break;
         }
+        String errBody = http.getString();
+        Serial.printf("[ART-IMG] Err body: %.200s\n", errBody.c_str());
         http.end();
         if (code != 404) return false;
     }
@@ -529,51 +536,8 @@ static bool tryGenerateImageModelOnDevice(ConfigManager& cfgMgr, ContentStore& s
         return false;
     }
 
-    M5Canvas cv(&M5.Display);
-    cv.setPsram(true);
-    cv.setColorDepth(16);
-    if (!cv.createSprite(SCREEN_W, SCREEN_H)) { free(imgBuf); return false; }
-    cv.fillSprite(S6_WHITE);
-
-    bool isPng = (imgLen > 24 && imgBuf[0] == 0x89 && imgBuf[1] == 0x50);
-    bool drawn = false;
-    if (isPng) {
-        uint32_t pw = ((uint32_t)imgBuf[16] << 24) | ((uint32_t)imgBuf[17] << 16) | ((uint32_t)imgBuf[18] << 8) | imgBuf[19];
-        uint32_t ph = ((uint32_t)imgBuf[20] << 24) | ((uint32_t)imgBuf[21] << 16) | ((uint32_t)imgBuf[22] << 8) | imgBuf[23];
-        float sc = (pw > 0 && ph > 0) ? max((float)SCREEN_W / (float)pw, (float)SCREEN_H / (float)ph) : 1.0f;
-        drawn = cv.drawPng(imgBuf, imgLen, SCREEN_W / 2, SCREEN_H / 2, SCREEN_W, SCREEN_H, 0, 0, sc, sc, datum_t::middle_center);
-    } else {
-        uint16_t jw = 0, jh = 0;
-        for (size_t p = 2; p + 8 < imgLen; ) {
-            if (imgBuf[p] != 0xFF) { ++p; continue; }
-            uint8_t marker = imgBuf[p + 1];
-            if (marker == 0xC0 || marker == 0xC2) {
-                jh = ((uint16_t)imgBuf[p + 5] << 8) | imgBuf[p + 6];
-                jw = ((uint16_t)imgBuf[p + 7] << 8) | imgBuf[p + 8];
-                break;
-            }
-            if (marker == 0xD8 || marker == 0xD9 || marker == 0x00) { p += 2; continue; }
-            uint16_t segLen = ((uint16_t)imgBuf[p + 2] << 8) | imgBuf[p + 3];
-            if (segLen < 2) break;
-            p += 2 + segLen;
-        }
-        float sc = (jw > 0 && jh > 0) ? max((float)SCREEN_W / (float)jw, (float)SCREEN_H / (float)jh) : 1.0f;
-        drawn = cv.drawJpg(imgBuf, imgLen, SCREEN_W / 2, SCREEN_H / 2, SCREEN_W, SCREEN_H, 0, 0, sc, sc, datum_t::middle_center);
-    }
+    bool saved = decodeImageAndSaveDailyArt(cfgMgr, store, ymd, (uint32_t)time(nullptr), imgBuf, imgLen, nullptr);
     free(imgBuf);
-
-    bool saved = false;
-    if (drawn) {
-        const size_t totalBytes = 12 + (SCREEN_W / 2) * SCREEN_H;
-        uint8_t* out = (uint8_t*)ps_malloc(totalBytes);
-        if (out) {
-            ditherCanvasToS6(cv, out);
-            saved = store.saveDailyArtGeneration(ymd, (uint32_t)time(nullptr), out, totalBytes);
-            if (saved) cfgMgr.setLastDailyArtDate(ymd);
-            free(out);
-        }
-    }
-    cv.deleteSprite();
     return saved;
 }
 
@@ -640,6 +604,242 @@ static void drawGreetingText(M5Canvas& cv, const char* title, const char* sub,
         cv.setTextColor(col);
         cv.drawString(sub, scx, ty + 34);
     }
+}
+
+static bool decodeImageAndSaveDailyArt(ConfigManager& cfgMgr, ContentStore& store,
+                                         const char* ymd, uint32_t epoch,
+                                         const uint8_t* imgBuf, size_t imgLen,
+                                         const char* greetingTitle) {
+    M5Canvas cv(&M5.Display);
+    cv.setPsram(true);
+    cv.setColorDepth(16);
+    if (!cv.createSprite(SCREEN_W, SCREEN_H)) return false;
+    cv.fillSprite(S6_WHITE);
+
+    bool isPng = (imgLen > 24 && imgBuf[0] == 0x89 && imgBuf[1] == 0x50);
+    bool drawn = false;
+    if (isPng) {
+        uint32_t pw = ((uint32_t)imgBuf[16] << 24) | ((uint32_t)imgBuf[17] << 16) | ((uint32_t)imgBuf[18] << 8) | imgBuf[19];
+        uint32_t ph = ((uint32_t)imgBuf[20] << 24) | ((uint32_t)imgBuf[21] << 16) | ((uint32_t)imgBuf[22] << 8) | imgBuf[23];
+        float sc = (pw > 0 && ph > 0) ? max((float)SCREEN_W / (float)pw, (float)SCREEN_H / (float)ph) : 1.0f;
+        int dx = (pw > 0) ? (SCREEN_W - (int)roundf((float)pw * sc)) / 2 : 0;
+        int dy = (ph > 0) ? (SCREEN_H - (int)roundf((float)ph * sc)) / 2 : 0;
+        drawn = cv.drawPng(imgBuf, imgLen, dx, dy, SCREEN_W, SCREEN_H, 0, 0, sc, sc);
+    } else {
+        uint16_t jw = 0, jh = 0;
+        for (size_t p = 2; p + 8 < imgLen; ) {
+            if (imgBuf[p] != 0xFF) { ++p; continue; }
+            uint8_t marker = imgBuf[p + 1];
+            if (marker == 0xC0 || marker == 0xC2) {
+                jh = ((uint16_t)imgBuf[p + 5] << 8) | imgBuf[p + 6];
+                jw = ((uint16_t)imgBuf[p + 7] << 8) | imgBuf[p + 8];
+                break;
+            }
+            if (marker == 0xD8 || marker == 0xD9 || marker == 0x00 || (marker >= 0xD0 && marker <= 0xD7)) { p += 2; continue; }
+            uint16_t segLen = ((uint16_t)imgBuf[p + 2] << 8) | imgBuf[p + 3];
+            if (segLen < 2) break;
+            p += 2 + segLen;
+        }
+        float sc = (jw > 0 && jh > 0) ? max((float)SCREEN_W / (float)jw, (float)SCREEN_H / (float)jh) : 1.0f;
+        int dx = (jw > 0) ? (SCREEN_W - (int)roundf((float)jw * sc)) / 2 : 0;
+        int dy = (jh > 0) ? (SCREEN_H - (int)roundf((float)jh * sc)) / 2 : 0;
+        drawn = cv.drawJpg(imgBuf, imgLen, dx, dy, SCREEN_W, SCREEN_H, 0, 0, sc, sc);
+    }
+
+    bool saved = false;
+    if (drawn) {
+        if (greetingTitle && greetingTitle[0]) {
+            uint32_t lumSum = 0;
+            uint32_t lumCnt = 0;
+            for (int y = 16; y <= 52; y += 6) {
+                for (int x = 100; x <= 500; x += 20) {
+                    uint16_t c = cv.readPixel(x, y);
+                    uint8_t r = ((c >> 11) & 0x1F) * 255 / 31;
+                    uint8_t g = ((c >>  5) & 0x3F) * 255 / 63;
+                    uint8_t b = ( c        & 0x1F) * 255 / 31;
+                    lumSum += (r * 3 + g * 4 + b * 2) / 9;
+                    lumCnt++;
+                }
+            }
+            uint32_t avgLum = lumCnt ? (lumSum / lumCnt) : 200;
+            uint16_t fg = (avgLum < 135) ? S6_WHITE : S6_BLACK;
+            uint16_t bg = (avgLum < 135) ? S6_BLACK : S6_WHITE;
+            drawGreetingText(cv, greetingTitle, "", SCREEN_W / 2, 34, fg, bg);
+        }
+
+        const size_t totalBytes = 12 + (SCREEN_W / 2) * SCREEN_H;
+        uint8_t* out = (uint8_t*)ps_malloc(totalBytes);
+        if (out) {
+            ditherCanvasToS6(cv, out);
+            uint32_t saveEp = (epoch > 1700000000UL) ? epoch : (uint32_t)time(nullptr);
+            saved = store.saveDailyArtGeneration(ymd, saveEp, out, totalBytes);
+            if (saved) cfgMgr.setLastDailyArtDate(ymd);
+            free(out);
+        }
+    }
+    cv.deleteSprite();
+    return saved;
+}
+
+static bool tryGeneratePollinationsOnDevice(ConfigManager& cfgMgr, ContentStore& store,
+                                            const String& apiKey, const struct tm& nowTm,
+                                            const char* ymd, const CityConfig& city, bool force,
+                                            char* errOut, size_t errSz) {
+    int hr = nowTm.tm_hour;
+    const char* tod = (hr >= 5 && hr < 12) ? "morning" :
+                      (hr >= 12 && hr < 17) ? "afternoon" :
+                      (hr >= 17 && hr < 20) ? "evening" : "night";
+    char timeCtx[32];
+    snprintf(timeCtx, sizeof(timeCtx), "%02d:%02d (%s)", nowTm.tm_hour, nowTm.tm_min, tod);
+
+    String scene = "warm " + String(tod) + " scene reflecting local culture, season, and festivities in " +
+                   String(city.name) + ", " + String(city.country) + " on " + String(ymd) + ", open sky at top";
+    String greeting = "Warm Wishes!";
+
+    String metaPrompt = "Context: Date=" + String(ymd) + ", LocalTime=" + String(timeCtx) +
+                        ", City=" + String(city.name) + ", Country=" + String(city.country) +
+                        ". Consider the time of day (" + String(tod) + " lighting/mood), time of year/season, "
+                        "and any local or global festivals or major events today in that region. "
+                        "Return ONLY JSON: {\"scene\":\"12-18 word vivid visual scene capturing " + String(tod) +
+                        " lighting, local " + String(city.name) + " " + String(city.country) +
+                        " culture/season/festival/events on " + String(ymd) + ", open sky at top\","
+                        "\"greeting\":\"2-4 word warm contextual greeting for today, devoid of place names, dates, or time words\"}";
+    if (force) {
+        metaPrompt += " Pick a fresh creative angle/theme (variation #" + String((unsigned long)(esp_random() % 1000)) + ").";
+    }
+
+    String jsonTxt;
+    {
+        WiFiClientSecure client;
+        client.setCACertBundle(rootca_crt_bundle_start);
+
+        if (ConfigManager::isValidGeminiApiKeyFormat(apiKey)) {
+            JsonDocument reqDoc;
+            reqDoc["contents"][0]["parts"][0]["text"] = metaPrompt;
+            reqDoc["generationConfig"]["responseMimeType"] = "application/json";
+            String reqBody;
+            serializeJson(reqDoc, reqBody);
+
+            HTTPClient http;
+            http.setTimeout(15000);
+            if (http.begin(client, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")) {
+                http.addHeader("Content-Type", "application/json");
+                http.addHeader("x-goog-api-key", apiKey);
+                int code = http.POST(reqBody);
+                if (code == 200) {
+                    String resp = http.getString();
+                    JsonDocument doc;
+                    if (!deserializeJson(doc, resp)) {
+                        JsonArray parts = doc["candidates"][0]["content"]["parts"];
+                        for (JsonObject p : parts) {
+                            if (!p["thought"].as<bool>() && p["text"].is<const char*>()) {
+                                jsonTxt += p["text"].as<const char*>();
+                            }
+                        }
+                    }
+                }
+                http.end();
+            }
+        }
+
+        if (jsonTxt.length() == 0) {
+            HTTPClient http;
+            http.setTimeout(15000);
+            http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+            String tUrl = "https://text.pollinations.ai/" + urlEncodeParam(metaPrompt.c_str());
+            if (http.begin(client, tUrl)) {
+                int code = http.GET();
+                if (code == 200) jsonTxt = http.getString();
+                http.end();
+            }
+        }
+    }
+
+    int jb = jsonTxt.indexOf('{');
+    int je = jsonTxt.lastIndexOf('}');
+    if (jb >= 0 && je > jb) {
+        JsonDocument mj;
+        if (!deserializeJson(mj, jsonTxt.substring(jb, je + 1))) {
+            if (mj["scene"].is<const char*>()) scene = mj["scene"].as<String>();
+            if (mj["greeting"].is<const char*>()) greeting = mj["greeting"].as<String>();
+        }
+    }
+
+    scene.replace("\n", " ");
+    scene.replace("\r", " ");
+    scene.trim();
+    if (scene.length() > 180) scene = scene.substring(0, 180);
+
+    String imgPrompt = scene + ", full-bleed edge-to-edge 3:2 landscape illustration, no border, no frame, "
+                       "no text, bold red yellow green blue black white colors";
+    String pUrl = "https://image.pollinations.ai/prompt/" + urlEncodeParam(imgPrompt.c_str()) +
+                  "?width=600&height=400&nologo=true";
+    if (force) pUrl += "&seed=" + String((unsigned long)(esp_random() % 1000000UL));
+
+    WiFiClientSecure imgClient;
+    imgClient.setCACertBundle(rootca_crt_bundle_start);
+    HTTPClient http;
+    http.setTimeout(45000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    Serial.printf("[ART-POL] Fetching Pollinations (%s) URL len=%d...\n", ymd, (int)pUrl.length());
+    if (!http.begin(imgClient, pUrl)) {
+        if (errOut && errSz > 0) snprintf(errOut, errSz, "Pollinations HTTPS begin failed");
+        return false;
+    }
+    http.addHeader("User-Agent", "M5PaperDesk/1.0");
+    int code = http.GET();
+    Serial.printf("[ART-POL] HTTP %d\n", code);
+    if (code != 200) {
+        String eBody = http.getString();
+        Serial.printf("[ART-POL] Err: %.200s\n", eBody.c_str());
+        if (errOut && errSz > 0) snprintf(errOut, errSz, "Pollinations HTTP %d", code);
+        http.end();
+        return false;
+    }
+
+    struct PsramStream : public Stream {
+        uint8_t* buf = nullptr;
+        size_t len = 0;
+        size_t cap = 0;
+        bool oom = false;
+        int available() override { return 0; }
+        int read() override { return -1; }
+        int peek() override { return -1; }
+        size_t write(uint8_t b) override { return write(&b, 1); }
+        size_t write(const uint8_t* data, size_t size) override {
+            if (oom || size == 0) return 0;
+            const size_t maxBytes = 2097152;
+            if (len + size > cap) {
+                if (len + size > maxBytes) { oom = true; return 0; }
+                size_t newCap = cap ? cap : 65536;
+                while (newCap < len + size) newCap = min(maxBytes, newCap * 2);
+                uint8_t* nb = (uint8_t*)ps_realloc(buf, newCap);
+                if (!nb) { oom = true; return 0; }
+                buf = nb;
+                cap = newCap;
+            }
+            memcpy(buf + len, data, size);
+            len += size;
+            return size;
+        }
+    } pStream;
+
+    int wr = http.writeToStream(&pStream);
+    http.end();
+    Serial.printf("[ART-POL] writeToStream=%d bytes=%u oom=%d\n", wr, (unsigned)pStream.len, (int)pStream.oom);
+
+    if (pStream.oom || pStream.len < 128) {
+        if (errOut && errSz > 0) snprintf(errOut, errSz, "Pollinations stream %d (%uB)", wr, (unsigned)pStream.len);
+        if (pStream.buf) free(pStream.buf);
+        return false;
+    }
+    struct tm cpTm = nowTm;
+    uint32_t ep = (uint32_t)mktime(&cpTm);
+    bool saved = decodeImageAndSaveDailyArt(cfgMgr, store, ymd, ep, pStream.buf, pStream.len, greeting.c_str());
+    Serial.printf("[ART-POL] decode/save=%d\n", (int)saved);
+    if (!saved && errOut && errSz > 0) snprintf(errOut, errSz, "Pollinations decode/save failed");
+    free(pStream.buf);
+    return saved;
 }
 
 static void renderCuratedScene(M5Canvas& cv, const JsonDocument& artDoc, uint32_t seed) {
@@ -779,24 +979,41 @@ static void renderCuratedScene(M5Canvas& cv, const JsonDocument& artDoc, uint32_
 }
 
 bool NetSync::generateDailyArtOnDevice(ConfigManager& cfgMgr, ContentStore& store,
-                                       const DeviceConfig& cfg, const char* ymd, bool force,
+                                       const DeviceConfig& cfg, const struct tm& nowTm,
+                                       const char* ymd, bool force,
                                        char* errOut, size_t errSz) {
     auto setErr = [&](const char* msg) {
         if (errOut && errSz > 0) { snprintf(errOut, errSz, "%s", msg); }
     };
     String apiKey = cfgMgr.getGeminiApiKey();
-    if (!ConfigManager::isValidGeminiApiKeyFormat(apiKey)) {
-        setErr("No Gemini key in NVS");
-        return false;
-    }
+    bool hasGemini = ConfigManager::isValidGeminiApiKeyFormat(apiKey);
 
     uint8_t ci = cfg.active_city_1 < cfg.city_count ? cfg.active_city_1 : 0;
     const CityConfig& city = cfg.cities[ci];
+
+    // 1) Default: Pollinations.ai (uses Gemini text helper if valid key is set, else text.pollinations.ai)
+    if (tryGeneratePollinationsOnDevice(cfgMgr, store, apiKey, nowTm, ymd, city, force, errOut, errSz)) {
+        if (errOut && errSz > 0) errOut[0] = '\0';
+        Serial.printf("[ART-POL] Saved Pollinations daily.s6 (%s)\n", ymd);
+        return true;
+    }
+
+    // 2) Fallback: Gemini (only if a valid API key is configured)
+    if (!hasGemini) {
+        if (errOut && errSz > 0 && errOut[0] == '\0') setErr("Pollinations fetch failed");
+        return false;
+    }
 
     if (tryGenerateImageModelOnDevice(cfgMgr, store, apiKey, ymd, city, force)) {
         if (errOut && errSz > 0) errOut[0] = '\0';
         Serial.printf("[ART-IMG] Saved image-model daily.s6 (%s)\n", ymd);
         return true;
+    }
+
+    // Do not overwrite an existing cached image for today with the simple geometric fallback
+    PhotoEntry existing;
+    if (cfgMgr.getLastDailyArtDate() == ymd && store.resolveDailyArt(existing)) {
+        return false;
     }
 
     String prompt = "For Date=" + String(ymd) + ", City=" + String(city.name) + ", Country=" + String(city.country) +
@@ -953,10 +1170,5 @@ bool NetSync::fetchDailyArtIfDue(ConfigManager& cfgMgr, HwManager& hw, ContentSt
     if (!force && cfgMgr.getLastDailyArtDate() == ymd) {
         return true;
     }
-
-    if (!cfgMgr.hasGeminiApiKey()) {
-        if (errOut && errSz > 0) snprintf(errOut, errSz, "No Gemini key configured");
-        return false;
-    }
-    return generateDailyArtOnDevice(cfgMgr, store, cfg, ymd, force, errOut, errSz);
+    return generateDailyArtOnDevice(cfgMgr, store, cfg, nowTm, ymd, force, errOut, errSz);
 }

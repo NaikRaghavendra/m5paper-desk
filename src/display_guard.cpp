@@ -28,32 +28,12 @@ bool DisplayGuard::isQuietHours(const DeviceConfig& cfg, int currentHour) const 
 }
 
 uint32_t DisplayGuard::secondsUntilNextRefresh(const DeviceConfig& cfg, const struct tm& nowTm) const {
-    // Align to top of the hour (or configured interval >= 30 min)
-    uint32_t intervalSec = (uint32_t)max((uint8_t)30, cfg.refresh_interval_min) * 60UL;
     uint32_t secIntoHour = (uint32_t)nowTm.tm_min * 60UL + (uint32_t)nowTm.tm_sec;
 
-    uint32_t waitSec;
-    if (intervalSec == 3600) {
-        waitSec = 3600 - secIntoHour;
-        if (waitSec < 30) waitSec += 3600; // Avoid double-waking right at :59:55
-    } else {
-        uint32_t rem = secIntoHour % intervalSec;
-        waitSec = intervalSec - rem;
-        if (waitSec < 30) waitSec += intervalSec;
-    }
-
-    // If waking during quiet hours, jump straight to quiet_end_hour:00!
-    if (cfg.quiet_hours_enabled) {
-        int nextHour = (nowTm.tm_hour + (int)((secIntoHour + waitSec) / 3600)) % 24;
-        if (isQuietHours(cfg, nextHour)) {
-            int curTotalMin = nowTm.tm_hour * 60 + nowTm.tm_min;
-            int wakeTotalMin = cfg.quiet_end_hour * 60;
-            int deltaMin = wakeTotalMin - curTotalMin;
-            if (deltaMin <= 0) deltaMin += 24 * 60;
-            waitSec = (uint32_t)deltaMin * 60UL - (uint32_t)nowTm.tm_sec;
-            if (waitSec < 60) waitSec = 60;
-        }
-    }
+    // Always wake at least every 30 minutes (:00 / :30) so trend logging runs >= every 30 min 24/7.
+    uint32_t rem = secIntoHour % 1800UL;
+    uint32_t waitSec = 1800UL - rem;
+    if (waitSec < 30) waitSec += 1800UL;
     return waitSec;
 }
 

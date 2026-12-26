@@ -192,6 +192,41 @@ static void toggleRadioPlayback() {
     renderAndFlush(false);
 }
 
+static void triggerDailyArtGeneration() {
+    g_state.daily_art_err[0] = '\0';
+    if (!g_cfgMgr.hasWifiCredentials()) {
+        snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err), "Set Wi-Fi in Setup");
+        return;
+    }
+    g_hw.setLeds(255, 210, 0, 45); // Gold while generating
+    bool artOk = false;
+    if (g_net.connectWifi(g_cfgMgr.getWifiSsid(), g_cfgMgr.getWifiPassword(), 10000)) {
+        g_state.wifi_connected = true;
+        struct tm nowTm;
+        g_hw.getLocalTime(nowTm);
+        artOk = g_net.fetchDailyArtIfDue(g_cfgMgr, g_hw, g_store, g_cfg, nowTm, true,
+                                         g_state.daily_art_err, sizeof(g_state.daily_art_err));
+        g_net.disconnectWifi();
+        g_state.wifi_connected = false;
+    } else {
+        snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err), "Wi-Fi connect failed");
+    }
+    if (artOk) {
+        g_state.daily_art_offset = 0;
+        g_hw.setLeds(0, 230, 60, 55); // Green = freshly generated!
+        g_hw.playConfirmChime(g_cfg.sound_feedback);
+        delay(450);
+    } else {
+        if (g_state.daily_art_err[0] == '\0') {
+            snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err), "Generation failed");
+        }
+        g_hw.setLeds(255, 20, 20, 55); // Red = failed (showing cached)
+        g_hw.playTick(g_cfg.sound_feedback, 450, 90);
+        delay(600);
+    }
+    g_hw.ledsOff();
+}
+
 static void handleActionButtonShort() {
     g_lastActivityMs = millis();
     g_hw.playTick(g_cfg.sound_feedback, 2400, 28);
@@ -276,41 +311,25 @@ static void handleActionButtonShort() {
             renderAndFlush(false);
             break;
 
-        case AppView::DAILY_ART:
-            g_state.daily_art_err[0] = '\0';
-            if (g_cfgMgr.hasGeminiApiKey() && g_cfgMgr.hasWifiCredentials()) {
-                g_hw.setLeds(255, 210, 0, 45); // Gold while generating
-                bool artOk = false;
-                if (g_net.connectWifi(g_cfgMgr.getWifiSsid(), g_cfgMgr.getWifiPassword(), 10000)) {
-                    g_state.wifi_connected = true;
-                    struct tm nowTm;
-                    g_hw.getLocalTime(nowTm);
-                    artOk = g_net.fetchDailyArtIfDue(g_cfgMgr, g_hw, g_store, g_cfg, nowTm, true,
-                                                     g_state.daily_art_err, sizeof(g_state.daily_art_err));
-                    g_net.disconnectWifi();
-                    g_state.wifi_connected = false;
-                } else {
-                    snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err), "Wi-Fi connect failed");
-                }
-                if (artOk) {
-                    g_hw.setLeds(0, 230, 60, 55); // Green = freshly generated!
-                    g_hw.playConfirmChime(g_cfg.sound_feedback);
-                    delay(450);
-                } else {
-                    if (g_state.daily_art_err[0] == '\0') {
-                        snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err), "Generation failed");
-                    }
-                    g_hw.setLeds(255, 20, 20, 55); // Red = failed (showing cached)
-                    g_hw.playTick(g_cfg.sound_feedback, 450, 90);
-                    delay(600);
-                }
-                g_hw.ledsOff();
+        case AppView::DAILY_ART: {
+            struct tm nowTm;
+            g_hw.getLocalTime(nowTm);
+            struct tm dayTm = nowTm;
+            dayTm.tm_hour = 0; dayTm.tm_min = 0; dayTm.tm_sec = 0;
+            uint32_t todayStart = (uint32_t)mktime(&dayTm);
+            char ymd[16];
+            snprintf(ymd, sizeof(ymd), "%04d-%02d-%02d", nowTm.tm_year + 1900, nowTm.tm_mon + 1, nowTm.tm_mday);
+            PhotoEntry tmp;
+            uint16_t cnt = 0;
+            g_store.resolveDailyArtForDay(todayStart, ymd, 0, tmp, cnt);
+            if (cnt > 1) {
+                g_state.daily_art_offset = (g_state.daily_art_offset + 1) % cnt;
             } else {
-                snprintf(g_state.daily_art_err, sizeof(g_state.daily_art_err),
-                         g_cfgMgr.hasWifiCredentials() ? "Set Gemini Key in Setup" : "Set Wi-Fi in Setup");
+                triggerDailyArtGeneration();
             }
             renderAndFlush(false);
             break;
+        }
 
         default:
             break;
@@ -318,7 +337,7 @@ static void handleActionButtonShort() {
 }
 
 static void stepAppView(int delta) {
-    int activeCount = g_state.has_gemini_key ? (int)AppView::COUNT : (int)AppView::DAILY_ART;
+    int activeCount = (int)AppView::COUNT;
     int next = ((int)g_state.current_view + delta + activeCount) % activeCount;
     g_state.current_view = static_cast<AppView>(next);
 
@@ -341,6 +360,15 @@ static void commitPendingNavigation() {
         // User scrolled back onto the screen already displayed on e-ink — skip redundant refresh!
         g_hw.ledsOff();
         return;
+    }
+    if (g_state.current_view == AppView::TRENDS) {
+        g_state.trends_day_offset = 0;
+        g_cfgMgr.setTrendsDayOffset(0);
+    } else if (g_state.current_view == AppView::DAILY_ART) {
+        g_state.daily_art_offset = 0;
+        if (g_cfg.daily_art_auto_gen) {
+            triggerDailyArtGeneration();
+        }
     }
     g_cfgMgr.setLastView(g_state.current_view);
     renderAndFlush(false);
@@ -401,7 +429,7 @@ void setup() {
         g_cfgMgr.setLastView(AppView::DASHBOARD);
     } else {
         g_state.current_view = g_cfgMgr.getLastView();
-        if (g_state.current_view == AppView::DAILY_ART && !g_state.has_gemini_key) {
+        if ((int)g_state.current_view >= (int)AppView::COUNT) {
             g_state.current_view = AppView::DASHBOARD;
         }
     }
@@ -417,8 +445,11 @@ void setup() {
     struct tm nowTm;
     g_hw.getLocalTime(nowTm);
 
-    // If woken by scheduled timer during Quiet Hours, go straight back to sleep!
-    if (wokeByRtc && g_display.isQuietHours(g_cfg, nowTm.tm_hour)) {
+    // If woken by scheduled timer during Quiet Hours, or at the :30 half-hour when display refresh is 60m,
+    // log trend sample silently and go straight back to sleep without flashing e-ink.
+    if (wokeByRtc && (g_display.isQuietHours(g_cfg, nowTm.tm_hour) ||
+                      (g_cfg.refresh_interval_min > 30 && nowTm.tm_min >= 20 && nowTm.tm_min <= 40))) {
+        g_store.appendTrendSample(g_hw.getEpoch(), g_state.sht, (int8_t)g_state.battery_pct, g_state.usb_powered);
         uint32_t sleepSec = g_display.secondsUntilNextRefresh(g_cfg, nowTm);
         g_hw.enterDeepSleepUntilNextRefresh(sleepSec);
         return;

@@ -115,6 +115,7 @@ String ConfigManager::exportConfigJson(const DeviceConfig& cfg) const {
     JsonDocument doc;
     doc["dash_footer"] = (uint8_t)cfg.dash_footer;
     doc["auto_rotate_apps"] = cfg.auto_rotate_apps;
+    doc["daily_art_auto_gen"] = cfg.daily_art_auto_gen;
     doc["use_24h"] = cfg.use_24h;
     doc["sound_feedback"] = cfg.sound_feedback;
     doc["volume"] = cfg.volume;
@@ -179,6 +180,7 @@ bool ConfigManager::importConfigJson(const String& jsonStr, DeviceConfig& cfg) {
         cfg.dash_footer = static_cast<DashboardFooterMode>(v);
     }
     cfg.auto_rotate_apps = doc["auto_rotate_apps"] | cfg.auto_rotate_apps;
+    cfg.daily_art_auto_gen = doc["daily_art_auto_gen"] | cfg.daily_art_auto_gen;
     cfg.use_24h = doc["use_24h"] | cfg.use_24h;
     cfg.sound_feedback = doc["sound_feedback"] | cfg.sound_feedback;
     cfg.volume = constrain((int)(doc["volume"] | cfg.volume), 10, 255);

@@ -1,4 +1,5 @@
 #include "gfx_widgets.h"
+#include "fonts_de.h"
 
 #include <math.h>
 #include <qrcode.h>
@@ -280,7 +281,7 @@ void drawWindIcon(M5Canvas& cv, int x, int y, uint16_t color) {
     cv.drawFastHLine(x, y + 13, 10, color);
 }
 
-void drawMoonPhase(M5Canvas& cv, int cx, int cy, int r, float phase0to1, bool darkBg) {
+void drawMoonPhase(M5Canvas& cv, int cx, int cy, int r, float phase0to1, bool darkBg, uint16_t litColor) {
     // Accurate astronomical lunar disc: Yellow lit portion vs Black shadow
     // phase: 0.0 = New Moon, 0.25 = First Quarter, 0.5 = Full Moon, 0.75 = Last Quarter
     float ph = fmodf(phase0to1, 1.0f);
@@ -307,7 +308,7 @@ void drawMoonPhase(M5Canvas& cv, int cx, int cy, int r, float phase0to1, bool da
             xEnd   = (int)floorf(-termX);
         }
         if (xEnd >= xStart) {
-            cv.drawFastHLine(cx + xStart, cy + dy, xEnd - xStart + 1, S6_YELLOW);
+            cv.drawFastHLine(cx + xStart, cy + dy, xEnd - xStart + 1, litColor);
         }
     }
 
@@ -754,15 +755,17 @@ static int wrapLines(M5Canvas& cv, const String& text, int maxW, String* out, in
 // trims with "..." only if even the smallest font exceeds maxW.
 void drawFittedString(M5Canvas& cv, int x, int y, int maxW, int maxH,
                       const String& text, uint16_t color, textdatum_t datum) {
-    static const lgfx::IFont* const FONTS[4] = {
-        &fonts::FreeSansBold24pt7b,
-        &fonts::FreeSansBold18pt7b,
-        &fonts::FreeSansBold12pt7b,
-        &fonts::FreeSansBold9pt7b
+    static const lgfx::IFont* const FONTS[6] = {
+        &FreeSansBoldDe24pt,
+        &FreeSansBoldDe18pt,
+        &FreeSansBoldDe16pt,
+        &FreeSansBoldDe14pt,
+        &FreeSansBoldDe12pt,
+        &FreeSansBoldDe9pt
     };
     String s = text;
     s.trim();
-    for (int fi = 0; fi < 4; ++fi) {
+    for (int fi = 0; fi < 6; ++fi) {
         cv.setFont(FONTS[fi]);
         if (cv.fontHeight() <= maxH && cv.textWidth(s) <= maxW) {
             cv.setTextDatum(datum);
@@ -771,7 +774,7 @@ void drawFittedString(M5Canvas& cv, int x, int y, int maxW, int maxH,
             return;
         }
     }
-    cv.setFont(FONTS[3]);
+    cv.setFont(FONTS[5]);
     while (s.length() > 3 && cv.textWidth(s + "...") > maxW) {
         s.remove(s.length() - 1);
         s.trim();
@@ -808,11 +811,13 @@ int drawWrappedInRect(M5Canvas& cv, const Rect& r, const String& text, uint16_t 
 // to the last complete clause/sentence that fits (word-boundary "..." as last resort).
 int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
                     int lineHeight, const String& text, uint16_t color) {
-    static const lgfx::IFont* const FONTS[4] = {
-        &fonts::FreeSansBold24pt7b,
-        &fonts::FreeSansBold18pt7b,
-        &fonts::FreeSansBold12pt7b,
-        &fonts::FreeSansBold9pt7b
+    static const lgfx::IFont* const FONTS[6] = {
+        &FreeSansBoldDe24pt,
+        &FreeSansBoldDe18pt,
+        &FreeSansBoldDe16pt,
+        &FreeSansBoldDe14pt,
+        &FreeSansBoldDe12pt,
+        &FreeSansBoldDe9pt
     };
     const int boxH = maxLines * lineHeight;
     String lines[12];
@@ -822,7 +827,7 @@ int drawWrappedText(M5Canvas& cv, int x, int y, int maxW, int maxLines,
     String work = core;
 
     for (int attempt = 0; attempt < 80; ++attempt) {
-        for (int fi = 0; fi < 4; ++fi) {
+        for (int fi = 0; fi < 6; ++fi) {
             cv.setFont(FONTS[fi]);
             const int fh = cv.fontHeight() + 2;
             const int fit = boxH / fh;

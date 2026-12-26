@@ -106,6 +106,7 @@ struct DeviceConfig {
     // General & Display
     DashboardFooterMode dash_footer = DashboardFooterMode::WORD_AND_GITA;
     bool auto_rotate_apps = false;
+    bool daily_art_auto_gen = true;
     bool use_24h = true;
     bool sound_feedback = true;
     uint8_t volume = 140; // 0..255
@@ -267,5 +268,6 @@ struct RuntimeState {
     char ble_status[48] = "";
     uint8_t ble_progress = 0;
     bool has_gemini_key = false;
+    uint16_t daily_art_offset = 0;
     char daily_art_err[64] = "";
 };
