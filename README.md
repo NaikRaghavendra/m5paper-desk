@@ -66,4 +66,5 @@ Open `web/ble_photo_uploader.html` in Chrome (Web Bluetooth), connect to the dev
 - **Offline Datasets & Content**:
   - **German–English Dictionary (`data/data/de_en.tsv`, `tools/german_big.tsv`)**: Derived from [FreeDict `deu-eng`](https://freedict.org/) (CC BY-SA 3.0 / GPL) filtered by word frequency from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords). Redistribution of the dictionary data files remains subject to FreeDict's CC BY-SA 3.0 / GPL terms.
   - **Bhagavad Gita (`data/data/gita_pack.bin`, `tools/gita_full.json`)**: Sourced from [vedicscriptures.github.io](https://vedicscriptures.github.io/) with English translations by Swami Sivananda.
+  - **Latin-1 German Bitmap Fonts (`include/fonts_de.h`, `tools/build_german_fonts.py`)**: Rasterized from [GNU FreeFont (`FreeSansBold.ttf`)](https://www.gnu.org/software/freefont/) (GPLv3+ with font embedding exception).
 - **Open-Source Libraries (`platformio.ini`)**: `M5Unified`, `M5GFX`, `M5PM1` (MIT), `ArduinoJson` (MIT), `QRCode` (MIT), `NimBLE-Arduino` (Apache-2.0), `Adafruit NeoPixel` (LGPL-3.0), `ESP8266Audio` (GPL-3.0).
